@@ -16,6 +16,7 @@ import type { AuthenticatedUser } from '../auth/token/jwt-payload.interface';
 import { ApplicationService } from './application.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
 import { CreateDocumentDto } from './dto/create-document.dto';
+import { UploadDocumentDto } from './dto/upload-document.dto';
 import { ApplicationDto } from './dto/responses/application.dto';
 import { DocumentDto } from './dto/responses/document.dto';
 import { ErrorResponseDto } from '../common/dto/error-response.dto';
@@ -77,12 +78,12 @@ export class ApplicationController {
   @ApiOperation({summary:'Upload a private PDF/JPEG/PNG (max 5MB) to the authenticated provider application'})
   async uploadDocument(
     @CurrentUser() user:AuthenticatedUser,
-    @Body('type',new ParseEnumPipe(OnboardingDocumentType)) type:OnboardingDocumentType,
+    @Body() dto: UploadDocumentDto,
     @UploadedFile() file:UploadedDocument,
   ){
     const application=await this.applicationService.findOwn(user.id);
     const fileUrl=await this.storage.upload(application.id,file);
-    return this.applicationService.addOwnDocument(user.id,{type,fileUrl});
+    return this.applicationService.addOwnDocument(user.id,{...dto,fileUrl});
   }
 
   @Get('documents')
