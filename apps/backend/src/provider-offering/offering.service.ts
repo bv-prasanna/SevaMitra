@@ -96,6 +96,9 @@ export class OfferingService {
     if (dto.serviceId) {
       await this.serviceService.assertExistsOrThrow(dto.serviceId);
     }
+    if (existing.complianceSuspendedAt && dto.serviceId && dto.serviceId !== existing.serviceId) {
+      throw new ConflictException('A compliance-suspended offering cannot be moved to another service category');
+    }
     if (existing.complianceSuspendedAt && dto.isActive === true) {
       throw new ConflictException('This offering is suspended for compliance; submit and obtain approval for a valid renewal first');
     }
