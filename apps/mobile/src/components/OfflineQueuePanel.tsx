@@ -61,7 +61,7 @@ export function OfflineQueuePanel({ role }: { role: OfflineRole }) {
   }, [refresh, role]);
 
   useEffect(() => {
-    void refresh().then(() => sync());
+    void refresh().then(() => sync()).catch(() => setMessage('Secure offline storage is unavailable on this device.'));
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void sync();
     });
