@@ -14,9 +14,9 @@ Provider onboarding evidence can carry an optional expiry date and optional serv
 
 ## Expiry scheduler
 
-The Cloudflare notification worker invokes `POST /api/v1/internal/provider-documents/process-expired` every five minutes. The request uses the existing `NOTIFICATION_CRON_SECRET` with a dedicated HMAC message prefix and a 90-second timestamp window. The database compare-and-set on document status makes repeated scheduler invocations safe.
+The Cloudflare notification worker invokes `POST /api/v1/internal/provider-documents/process-expired` every five minutes. The request uses the existing `NOTIFICATION_CRON_SECRET` with a dedicated HMAC message prefix and a 90-second timestamp window. The database compare-and-set on document status makes repeated scheduler invocations safe. The same job sends one in-app reminder in the 30-day window and one in the 7-day window before expiry, using India-local calendar days, an atomic sent marker, an audit activity and a unique notification outbox key.
 
-The worker processes at most 100 due documents per invocation. If more are due, subsequent invocations continue processing. Monitor worker failures and pending expired documents; the API response reports examined, expired, suspended-offering and skipped counts.
+The worker processes at most 100 due documents per invocation and up to 100 candidates per reminder window. If more are due, subsequent invocations continue processing. Monitor worker failures and pending expired documents; the API response reports expiry, reminder, suspended-offering and skipped counts.
 
 ## Reactivation safeguards
 
