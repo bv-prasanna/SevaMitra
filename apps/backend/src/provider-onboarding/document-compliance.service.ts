@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { OnboardingDocumentStatus, Prisma } from '@prisma/client';
+import { NotificationChannel, NotificationStatus, OnboardingDocumentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReviewDocumentDto } from './dto/review-document.dto';
 
@@ -25,7 +25,7 @@ export class DocumentComplianceService {
       const document = await tx.onboardingDocument.findUnique({
         where: { id: documentId },
         include: {
-          application: { select: { id: true, providerId: true } },
+          application: { select: { id: true, providerId: true, provider: { select: { userId: true } } } },
           replacesDocument: true,
         },
       });
@@ -89,6 +89,18 @@ export class DocumentComplianceService {
           now,
           'Compliance document rejected',
         );
+        await tx.notification.createMany({
+          data: [{
+            userId: document.application.provider.userId,
+            channel: NotificationChannel.IN_APP,
+            title: 'Provider document needs attention',
+            body: 'A compliance document was rejected. Review the note and upload a corrected document to restore affected services.',
+            status: NotificationStatus.PENDING,
+            nextAttemptAt: now,
+            deliveryKey: `provider-doc-review:${document.id}:REJECTED:user:${document.application.provider.userId}`,
+          }],
+          skipDuplicates: true,
+        });
       } else {
         await this.restoreEligibleOfferings(tx, document.application.providerId);
       }
@@ -110,7 +122,8 @@ export class DocumentComplianceService {
       },
       select: {
         id: true,
-        application: { select: { providerId: true } },
+        application: { select: { providerId: true, provider: { select: { userId: true } } } },
+        category: { select: { name: true } },
         categoryId: true,
         type: true,
       },
@@ -138,6 +151,19 @@ export class DocumentComplianceService {
           now,
           'Compliance document expired: ' + document.type,
         );
+        const scope = document.category?.name ? ' for ' + document.category.name : ' across provider services';
+        await tx.notification.createMany({
+          data: [{
+            userId: document.application.provider.userId,
+            channel: NotificationChannel.IN_APP,
+            title: 'Provider compliance document expired',
+            body: 'A ' + document.type + ' document has expired' + scope + '. Upload a valid renewal and wait for review to restore affected services.',
+            status: NotificationStatus.PENDING,
+            nextAttemptAt: now,
+            deliveryKey: `provider-doc-expiry:${document.id}:user:${document.application.provider.userId}`,
+          }],
+          skipDuplicates: true,
+        });
         return count;
       });
       if (result === null) skipped++;
