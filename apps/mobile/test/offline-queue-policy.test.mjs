@@ -56,3 +56,13 @@ test('preserves FIFO ordering for dependent updates', () => {
   const items = [{ id: 'b', createdAt: 2 }, { id: 'a', createdAt: 1 }, { id: 'c', createdAt: 2 }];
   assert.deepEqual(orderOfflineQueue(items).map((item) => item.id), ['a', 'b', 'c']);
 });
+
+test('offline changes are bound to their matching workspace role', async () => {
+ const {isOfflineRoleAllowed}=await import('../src/offline-queue-policy.ts');
+ assert.equal(isOfflineRoleAllowed('customer','/customers/me'),'true'==='true');
+ assert.equal(isOfflineRoleAllowed('agent','/agents/me'),true);
+ assert.equal(isOfflineRoleAllowed('provider','/provider-offerings/me/'+id),true);
+ assert.equal(isOfflineRoleAllowed('customer','/agents/me'),false);
+ assert.equal(isOfflineRoleAllowed('agent','/customers/me'),false);
+ assert.equal(isOfflineRoleAllowed('provider','/serviceability/coverage/me'),true);
+});
