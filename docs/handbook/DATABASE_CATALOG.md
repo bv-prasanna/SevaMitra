@@ -2,7 +2,7 @@
 
 > Generated file. Edit `apps/backend/prisma/schema.prisma` and versioned migrations, then run `node scripts/docs/generate-prisma-catalog.mjs`. CI verifies that the generated Markdown is current. This is a **schema inventory**, not proof these migrations have been applied to a particular database.
 
-**Models:** 61 | **Enums:** 40 | **Versioned migrations:** 31 | **Namespaces:** auth, finance, marketplace, ops.
+**Models:** 62 | **Enums:** 40 | **Versioned migrations:** 31 | **Namespaces:** auth, finance, marketplace, ops.
 
 ## Physical table inventory
 
@@ -24,6 +24,7 @@
 | marketplace | agent_companies | AgentCompany | 6 | 0 |
 | marketplace | agent_profiles | AgentProfile | 12 | 2 |
 | marketplace | onboarding_applications | OnboardingApplication | 11 | 2 |
+| marketplace | onboarding_document_activities | OnboardingDocumentActivity | 8 | 1 |
 | marketplace | onboarding_documents | OnboardingDocument | 13 | 2 |
 | marketplace | service_categories | ServiceCategory | 6 | 0 |
 | marketplace | services | Service | 12 | 1 |
@@ -672,6 +673,23 @@ Physical column names respect Prisma `@map`. Types are Prisma source types (not 
 | 'updated_at' | 'updatedAt' | 'DateTime' | updatedAt |
 
 **Declared foreign-key fields:** `providerId` → `ProviderProfile.id`; `referredByAgentId` → `AgentProfile.id`
+
+#### `marketplace.onboarding_document_activities` — `OnboardingDocumentActivity`
+
+| Column | Prisma field | Type | Attributes |
+| --- | --- | --- | --- |
+| 'id' | 'id' | 'String' | PK, @default(uuid() |
+| 'document_id' | 'documentId' | 'String' | — |
+| 'action' | 'action' | 'String' | — |
+| 'from_status' | 'fromStatus' | 'OnboardingDocumentStatus?' | — |
+| 'to_status' | 'toStatus' | 'OnboardingDocumentStatus' | — |
+| 'actor_id' | 'actorId' | 'String?' | — |
+| 'note' | 'note' | 'String?' | — |
+| 'created_at' | 'createdAt' | 'DateTime' | @default(now() |
+
+**Composite keys/indexes:** `@@index([documentId, createdAt])`; `@@index([actorId])`
+
+**Declared foreign-key fields:** `documentId` → `OnboardingDocument.id`; `actorId` → `User.id`
 
 #### `marketplace.onboarding_documents` — `OnboardingDocument`
 
