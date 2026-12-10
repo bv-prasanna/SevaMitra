@@ -39,7 +39,8 @@ test('rejects nested, oversized, empty and non-finite payloads', () => {
 test('uses bounded exponential retry backoff', () => {
   assert.equal(retryDelayMs(1), 5000);
   assert.equal(retryDelayMs(2), 10000);
-  assert.equal(retryDelayMs(10), 60 * 60 * 1000);
+  assert.equal(retryDelayMs(10), 2_560_000);
+  assert.equal(retryDelayMs(20), 60 * 60 * 1000);
   assert.equal(retryDelayMs(99), 60 * 60 * 1000);
 });
 
