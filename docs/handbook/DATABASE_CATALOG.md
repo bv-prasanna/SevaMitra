@@ -25,7 +25,7 @@
 | marketplace | agent_profiles | AgentProfile | 12 | 2 |
 | marketplace | onboarding_applications | OnboardingApplication | 11 | 2 |
 | marketplace | onboarding_document_activities | OnboardingDocumentActivity | 8 | 1 |
-| marketplace | onboarding_documents | OnboardingDocument | 13 | 2 |
+| marketplace | onboarding_documents | OnboardingDocument | 15 | 2 |
 | marketplace | service_categories | ServiceCategory | 6 | 0 |
 | marketplace | services | Service | 12 | 1 |
 | marketplace | service_variants | ServiceVariant | 7 | 1 |
@@ -702,6 +702,8 @@ Physical column names respect Prisma `@map`. Types are Prisma source types (not 
 | 'label' | 'label' | 'String?' | — |
 | 'category_id' | 'categoryId' | 'String?' | — |
 | 'expires_at' | 'expiresAt' | 'DateTime?' | — |
+| 'reminder_30_sent_at' | 'reminder30SentAt' | 'DateTime?' | — |
+| 'reminder_7_sent_at' | 'reminder7SentAt' | 'DateTime?' | — |
 | 'status' | 'status' | 'OnboardingDocumentStatus' | @default(PENDING) |
 | 'reviewed_at' | 'reviewedAt' | 'DateTime?' | — |
 | 'reviewed_by_id' | 'reviewedById' | 'String?' | — |
