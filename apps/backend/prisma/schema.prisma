@@ -601,10 +601,9 @@ model OnboardingApplication {
   @@schema("marketplace")
 }
 
-/// A document is a URL reference only — no Media/Document module (S3)
-/// exists yet (that's Phase 1b). fileUrl is trusted as given by the
-/// caller today; see docs/modules/PROVIDER_ONBOARDING_IMPLEMENTATION.md
-/// §1 for what changes once real upload infrastructure exists.
+/// Private provider evidence stored in the configured R2 bucket. fileUrl
+/// contains an internal r2:// storage key, never a public URL. Compliance
+/// metadata and lifecycle history are kept alongside the evidence record.
 model OnboardingDocumentActivity {
   id String @id @default(uuid())
   documentId String @map("document_id")
