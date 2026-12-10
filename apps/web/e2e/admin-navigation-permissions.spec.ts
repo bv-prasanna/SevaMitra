@@ -57,7 +57,7 @@ test('platform super-admin sees permitted tools and provider queue',async({page}
   await page.route(API+'/provider-onboarding/applications',r=>r.fulfill({json:[]}));
   await page.goto('/admin/');
   await expect(page.getByRole('heading',{name:/Verification queue/})).toBeVisible();
-  await expect(page.locator('.adminToolCard')).toHaveCount(8);
+  await expect(page.locator('.adminToolCard')).toHaveCount(9);
   await expect(page.getByRole('link',{name:/Tax, pricing & billing/})).toBeVisible();
 });
 
@@ -111,4 +111,25 @@ test('incident manager sees the support workspace without provider review access
   await expect(page.getByRole('heading',{name:'Incident management'})).toBeVisible();
   await expect(page.getByText('Provider missed appointment')).toBeVisible();
   await expect(page.getByText(/No SLA policies configured/)).toBeVisible();
+});
+
+test('provider onboarding reviewer can access compliance document review and no other admin tools are leaked',async({page})=>{
+  await page.route(API+'/auth/workspaces',r=>r.fulfill({json:{
+    customer:true,provider:false,agent:false,admin:true,
+    adminPermissions:['provider.onboarding.review'],
+    canJoinProvider:false,canJoinAgent:false,providerStatus:null,agentStatus:null,
+  }}));
+  await page.route(API+'/provider-onboarding/applications/compliance-documents?status=PENDING',r=>r.fulfill({json:[{
+    id:'doc-1',applicationId:'app-1',type:'LICENSE',status:'PENDING',
+    expiresAt:'2027-12-31T18:29:59.999Z',category:{id:'cat-1',name:'Electrical'},
+    application:{provider:{fullName:'Test Provider',businessName:'Test Services'}},
+    activities:[],
+  }]}));
+  await page.goto('/admin/');
+  await expect(page.getByRole('link',{name:/Provider document compliance/})).toBeVisible();
+  await expect(page.getByRole('link',{name:/Incident management/})).toHaveCount(0);
+  await page.goto('/admin/provider-documents/');
+  await expect(page.getByRole('heading',{name:/Document review queue/})).toBeVisible();
+  await expect(page.getByText('Test Services')).toBeVisible();
+  await expect(page.getByText('Electrical',{exact:true})).toBeVisible();
 });
