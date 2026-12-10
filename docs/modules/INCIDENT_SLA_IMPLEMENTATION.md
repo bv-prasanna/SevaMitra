@@ -42,12 +42,12 @@ All administrative routes require the existing `incident.manage` permission.
 | POST | `/api/v1/incidents/admin/sla-holidays` | Add a holiday |
 | POST | `/api/v1/internal/incidents/sla/process-due` | Private HMAC scheduler endpoint |
 
-The private scheduler uses the existing `NOTIFICATION_CRON_SECRET` and the same timestamp/signature headers as notification retry, but a distinct signed message prefix. The Cloudflare notification cron worker invokes both endpoints every five minutes. The worker/API origin must remain HTTPS.
+The private scheduler uses the existing `NOTIFICATION_CRON_SECRET` and the same timestamp/signature headers as notification retry, but a distinct signed message prefix. The Cloudflare notification cron worker invokes the notification retry, incident SLA and provider document expiry endpoints every five minutes. The worker/API origin must remain HTTPS.
 
 ## Operational readiness and limits
 
 - Configure `NOTIFICATION_CRON_SECRET` (minimum 32 characters) in the backend and Cloudflare Worker.
 - Enter business-approved policies and public holidays before expecting SLA deadlines.
 - Run simulated boundary tests and operations/safety UAT before enabling policies.
-- This change does not yet implement provider document expiry, renewal appeals or category-level compliance suspension; those remain separate launch blockers under issue #4.
+- Provider document expiry, renewal approval and category-level compliance suspension are implemented in `PROVIDER_DOCUMENT_COMPLIANCE_IMPLEMENTATION.md`; staging UAT and business approval remain required before rollout.
 - Do not describe the scheduler as a safety/emergency dispatch service. It is an internal support escalation mechanism only.
