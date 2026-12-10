@@ -14,6 +14,7 @@ export class DocumentComplianceService {
         category: { select: { id: true, name: true } },
         application: { include: { provider: { select: { id: true, fullName: true, businessName: true } } } },
         replacesDocument: { select: { id: true, status: true, expiresAt: true } },
+        activities: { orderBy: { createdAt: 'asc' } },
       },
       orderBy: [{ expiresAt: 'asc' }, { createdAt: 'asc' }],
       take: 100,
