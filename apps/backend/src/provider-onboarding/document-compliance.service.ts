@@ -1,3 +1,17 @@
+export function daysUntilExpiryIndia(expiresAt: Date, now: Date): number {
+  const dayOrdinal = (value: Date) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(value);
+    const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+    return Math.floor(Date.UTC(part('year'), part('month') - 1, part('day')) / 86_400_000);
+  };
+  return dayOrdinal(expiresAt) - dayOrdinal(now);
+}
+
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { NotificationChannel, NotificationStatus, OnboardingDocumentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -210,6 +224,109 @@ export class DocumentComplianceService {
       }
     }
     return { examined: due.length, expired, suspendedOfferings, skipped };
+  }
+
+  async processExpiringDocumentReminders(now = new Date()): Promise<{
+    examined: number;
+    reminders30: number;
+    reminders7: number;
+    skipped: number;
+  }> {
+    const status = { in: [OnboardingDocumentStatus.PENDING, OnboardingDocumentStatus.APPROVED] };
+    const [thirtyDayCandidates, sevenDayCandidates] = await Promise.all([
+      this.prisma.onboardingDocument.findMany({
+        where: { status, reminder30SentAt: null, expiresAt: { gt: now, lte: new Date(now.getTime() + 31 * 86_400_000) } },
+        select: {
+          id: true, status: true, type: true, expiresAt: true, category: { select: { name: true } },
+          application: { select: { provider: { select: { userId: true } } } },
+        },
+        orderBy: { expiresAt: 'asc' },
+        take: 100,
+      }),
+      this.prisma.onboardingDocument.findMany({
+        where: { status, reminder7SentAt: null, expiresAt: { gt: now, lte: new Date(now.getTime() + 8 * 86_400_000) } },
+        select: {
+          id: true, status: true, type: true, expiresAt: true, category: { select: { name: true } },
+          application: { select: { provider: { select: { userId: true } } } },
+        },
+        orderBy: { expiresAt: 'asc' },
+        take: 100,
+      }),
+    ]);
+    let reminders30 = 0;
+    let reminders7 = 0;
+    let skipped = 0;
+
+    for (const document of thirtyDayCandidates) {
+      const days = daysUntilExpiryIndia(document.expiresAt!, now);
+      if (days <= 7 || days > 30) continue;
+      const sent = await this.recordExpiryReminder(document, '30', days, now);
+      if (sent) reminders30++;
+      else skipped++;
+    }
+    for (const document of sevenDayCandidates) {
+      const days = daysUntilExpiryIndia(document.expiresAt!, now);
+      if (days < 1 || days > 7) continue;
+      const sent = await this.recordExpiryReminder(document, '7', days, now);
+      if (sent) reminders7++;
+      else skipped++;
+    }
+
+    return {
+      examined: thirtyDayCandidates.length + sevenDayCandidates.length,
+      reminders30,
+      reminders7,
+      skipped,
+    };
+  }
+
+  private async recordExpiryReminder(
+    document: {
+      id: string;
+      status: OnboardingDocumentStatus;
+      type: string;
+      expiresAt: Date | null;
+      category: { name: string } | null;
+      application: { provider: { userId: string } };
+    },
+    window: '30' | '7',
+    days: number,
+    now: Date,
+  ): Promise<boolean> {
+    const marker = window === '30' ? 'reminder30SentAt' : 'reminder7SentAt';
+    const action = window === '30' ? 'REMINDER_30_DAY_WINDOW' : 'REMINDER_7_DAY_WINDOW';
+    return this.prisma.$transaction(async (tx) => {
+      const changed = await tx.onboardingDocument.updateMany({
+        where: { id: document.id, status: document.status, expiresAt: { gt: now }, [marker]: null },
+        data: { [marker]: now },
+      });
+      if (changed.count !== 1) return false;
+      const userId = document.application.provider.userId;
+      const scope = document.category?.name ? ' for ' + document.category.name : ' across your services';
+      await tx.onboardingDocumentActivity.create({
+        data: {
+          documentId: document.id,
+          action,
+          fromStatus: document.status,
+          toStatus: document.status,
+          actorId: null,
+          note: 'Automated reminder: document expires in ' + days + ' days.',
+        },
+      });
+      await tx.notification.createMany({
+        data: [{
+          userId,
+          channel: NotificationChannel.IN_APP,
+          title: 'Provider document expires soon',
+          body: 'Your ' + document.type + ' document expires in ' + days + ' days' + scope + '. Upload a valid renewal and allow time for review.',
+          status: NotificationStatus.PENDING,
+          nextAttemptAt: now,
+          deliveryKey: 'provider-doc-reminder:' + document.id + ':' + window + 'd:user:' + userId,
+        }],
+        skipDuplicates: true,
+      });
+      return true;
+    });
   }
 
   private async suspendApplicableOfferings(
