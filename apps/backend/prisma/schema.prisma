@@ -86,6 +86,7 @@ model User {
   approvedIncidentSlaPolicies IncidentSlaPolicy[] @relation("IncidentSlaPolicyApprover")
   createdIncidentSlaHolidays IncidentSlaHoliday[] @relation("IncidentSlaHolidayCreator")
   reviewedOnboardingDocuments OnboardingDocument[] @relation("OnboardingDocumentReviewer")
+  onboardingDocumentActions OnboardingDocumentActivity[] @relation("OnboardingDocumentActivityActor")
 
   @@map("users")
   @@schema("auth")
@@ -604,6 +605,24 @@ model OnboardingApplication {
 /// exists yet (that's Phase 1b). fileUrl is trusted as given by the
 /// caller today; see docs/modules/PROVIDER_ONBOARDING_IMPLEMENTATION.md
 /// §1 for what changes once real upload infrastructure exists.
+model OnboardingDocumentActivity {
+  id String @id @default(uuid())
+  documentId String @map("document_id")
+  document OnboardingDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  action String
+  fromStatus OnboardingDocumentStatus? @map("from_status")
+  toStatus OnboardingDocumentStatus @map("to_status")
+  actorId String? @map("actor_id")
+  actor User? @relation("OnboardingDocumentActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  note String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([documentId, createdAt])
+  @@index([actorId])
+  @@map("onboarding_document_activities")
+  @@schema("marketplace")
+}
+
 model OnboardingDocument {
   id            String                @id @default(uuid())
   applicationId String                @map("application_id")
@@ -623,6 +642,7 @@ model OnboardingDocument {
   replacesDocumentId String?      @map("replaces_document_id")
   replacesDocument OnboardingDocument? @relation("OnboardingDocumentRenewal", fields: [replacesDocumentId], references: [id], onDelete: SetNull)
   renewedBy OnboardingDocument[]  @relation("OnboardingDocumentRenewal")
+  activities OnboardingDocumentActivity[]
 
   createdAt DateTime @default(now()) @map("created_at")
 
