@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { NotificationChannel, NotificationStatus, OnboardingDocumentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReviewDocumentDto } from './dto/review-document.dto';
@@ -36,6 +36,9 @@ export class DocumentComplianceService {
   }
 
   async review(documentId: string, reviewerId: string, dto: ReviewDocumentDto) {
+    if (dto.decision === 'REJECTED' && !dto.reviewNote?.trim()) {
+      throw new BadRequestException('A review reason is required when rejecting a provider document');
+    }
     return this.prisma.$transaction(async (tx) => {
       const document = await tx.onboardingDocument.findUnique({
         where: { id: documentId },
