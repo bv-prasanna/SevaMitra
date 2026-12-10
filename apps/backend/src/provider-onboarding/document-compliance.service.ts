@@ -45,7 +45,7 @@ export class DocumentComplianceService {
         },
       });
       if (!document) throw new NotFoundException('Provider document not found');
-      if ([OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REPLACED].includes(document.status)) {
+      if (document.status === OnboardingDocumentStatus.EXPIRED || document.status === OnboardingDocumentStatus.REPLACED) {
         throw new ConflictException('Expired or replaced documents cannot be reviewed');
       }
       const now = new Date();
