@@ -243,7 +243,7 @@ export class DocumentComplianceService {
     const status = { in: [OnboardingDocumentStatus.PENDING, OnboardingDocumentStatus.APPROVED] };
     const [thirtyDayCandidates, sevenDayCandidates] = await Promise.all([
       this.prisma.onboardingDocument.findMany({
-        where: { status, reminder30SentAt: null, expiresAt: { gt: new Date(now.getTime() + 7 * 86_400_000), lte: new Date(now.getTime() + 31 * 86_400_000) } },
+        where: { status, reminder30SentAt: null, expiresAt: { gt: new Date(now.getTime() + 8 * 86_400_000), lte: new Date(now.getTime() + 31 * 86_400_000) } },
         select: {
           id: true, status: true, type: true, expiresAt: true, category: { select: { name: true } },
           application: { select: { provider: { select: { userId: true } } } },
