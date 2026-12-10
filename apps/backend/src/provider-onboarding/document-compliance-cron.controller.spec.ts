@@ -34,9 +34,9 @@ describe('private provider document expiry cron authorization', () => {
     expect(reminders).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects forged credentials without processing work', () => {
+  it('rejects forged credentials without processing work', async () => {
     const stamp = Date.now().toString();
-    expect(() => controller.processExpired(stamp, 'a'.repeat(64))).toThrow(UnauthorizedException);
+    await expect(controller.processExpired(stamp, 'a'.repeat(64))).rejects.toThrow(UnauthorizedException);
     expect(run).not.toHaveBeenCalled();
     expect(reminders).not.toHaveBeenCalled();
   });
@@ -48,9 +48,9 @@ describe('private provider document expiry cron authorization', () => {
     expect(validProviderDocumentCronSignature('short', Date.now().toString(), 'a'.repeat(64))).toBe(false);
   });
 
-  it('fails closed when the cron secret is absent', () => {
+  it('fails closed when the cron secret is absent', async () => {
     config.get.mockReturnValue(undefined);
-    expect(() => controller.processExpired()).toThrow(ServiceUnavailableException);
+    await expect(controller.processExpired()).rejects.toThrow(ServiceUnavailableException);
     expect(run).not.toHaveBeenCalled();
   });
 });
