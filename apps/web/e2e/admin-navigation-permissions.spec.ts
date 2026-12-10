@@ -119,6 +119,7 @@ test('provider onboarding reviewer can access compliance document review and no 
     adminPermissions:['provider.onboarding.review'],
     canJoinProvider:false,canJoinAgent:false,providerStatus:null,agentStatus:null,
   }}));
+  await page.route(API+'/provider-onboarding/applications',r=>r.fulfill({json:[]}));
   await page.route(API+'/provider-onboarding/applications/compliance-documents?status=PENDING',r=>r.fulfill({json:[{
     id:'doc-1',applicationId:'app-1',type:'LICENSE',status:'PENDING',
     expiresAt:'2027-12-31T18:29:59.999Z',category:{id:'cat-1',name:'Electrical'},
