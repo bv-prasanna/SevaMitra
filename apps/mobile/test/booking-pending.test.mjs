@@ -34,3 +34,14 @@ test('never replays a booking draft under a different account',()=>{
  assert.equal(canReplayBookingDraft(valid,null),false);
  assert.equal(canReplayBookingDraft({...valid,ownerUserId:undefined},'user-a'),false);
 });
+
+test('accepts valid confirmed totals and rejects malformed totals', () => {
+ const base={savedAt:Date.now(),ownerUserId:'user-a',payload:{
+  offeringId:'offering-1',townVillageId:'town-1',scheduledDate:'2026-10-20',
+  scheduledStartTime:'09:00',scheduledEndTime:'10:00',clientRequestId:newBookingRequestId(),
+ }};
+ assert.equal(isPendingBookingDraft({...base,payload:{...base.payload,confirmedTotal:'123.45'}}),true);
+ for(const confirmedTotal of ['123', '123.4', '1,234.56', '-1.00', 'abc', '\\d{1,9}.\\d{2}']) {
+  assert.equal(isPendingBookingDraft({...base,payload:{...base.payload,confirmedTotal}}),false,confirmedTotal);
+ }
+});
