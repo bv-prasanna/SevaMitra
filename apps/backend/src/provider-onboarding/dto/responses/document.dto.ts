@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { OnboardingDocumentType } from '@prisma/client';
+import { OnboardingDocumentStatus, OnboardingDocumentType } from '@prisma/client';
 
 export class DocumentDto {
   @ApiProperty({ example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' })
@@ -31,7 +31,7 @@ export class DocumentDto {
   expiresAt: Date | null;
 
   @ApiProperty()
-  status: string;
+  status: OnboardingDocumentStatus;
 
   @ApiProperty({ required: false, nullable: true })
   reviewedAt: Date | null;
