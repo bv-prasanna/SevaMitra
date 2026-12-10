@@ -202,6 +202,17 @@ describe('OfferingService', () => {
       );
     });
 
+    it('blocks reactivation of an otherwise inactive offering while a matching document is expired', async () => {
+      prisma.providerOffering.findUnique.mockResolvedValue({
+        id: 'offering-1', providerId: 'provider-1', serviceId: 'svc-1',
+        complianceSuspendedAt: null,
+      });
+      prisma.onboardingDocument.findFirst.mockResolvedValue({ id: 'expired-doc' });
+      await expect(service.update('user-1', 'offering-1', { isActive: true }))
+        .rejects.toThrow(ConflictException);
+      expect(prisma.providerOffering.update).not.toHaveBeenCalled();
+    });
+
     it('does not allow a provider to reactivate an offering while compliance-suspended', async () => {
       prisma.providerOffering.findUnique.mockResolvedValue({
         id: 'offering-1', providerId: 'provider-1', serviceId: 'svc-1',
