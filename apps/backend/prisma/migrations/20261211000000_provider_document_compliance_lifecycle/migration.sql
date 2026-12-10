@@ -29,3 +29,26 @@ ALTER TABLE "marketplace"."onboarding_documents"
   ADD CONSTRAINT "onboarding_documents_replaces_document_id_fkey"
     FOREIGN KEY ("replaces_document_id") REFERENCES "marketplace"."onboarding_documents"("id")
     ON DELETE SET NULL ON UPDATE CASCADE;
+
+CREATE TABLE "marketplace"."onboarding_document_activities" (
+  "id" TEXT NOT NULL,
+  "document_id" TEXT NOT NULL,
+  "action" TEXT NOT NULL,
+  "from_status" "marketplace"."OnboardingDocumentStatus",
+  "to_status" "marketplace"."OnboardingDocumentStatus" NOT NULL,
+  "actor_id" TEXT,
+  "note" TEXT,
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "onboarding_document_activities_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX "onboarding_document_activities_document_id_created_at_idx"
+  ON "marketplace"."onboarding_document_activities"("document_id","created_at");
+CREATE INDEX "onboarding_document_activities_actor_id_idx"
+  ON "marketplace"."onboarding_document_activities"("actor_id");
+ALTER TABLE "marketplace"."onboarding_document_activities"
+  ADD CONSTRAINT "onboarding_document_activities_document_id_fkey"
+    FOREIGN KEY ("document_id") REFERENCES "marketplace"."onboarding_documents"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT "onboarding_document_activities_actor_id_fkey"
+    FOREIGN KEY ("actor_id") REFERENCES "auth"."users"("id")
+    ON DELETE SET NULL ON UPDATE CASCADE;
