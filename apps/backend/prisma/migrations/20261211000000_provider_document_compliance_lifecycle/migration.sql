@@ -22,7 +22,7 @@ CREATE INDEX "onboarding_documents_category_id_idx"
 ALTER TABLE "marketplace"."onboarding_documents"
   ADD CONSTRAINT "onboarding_documents_category_id_fkey"
     FOREIGN KEY ("category_id") REFERENCES "marketplace"."service_categories"("id")
-    ON DELETE SET NULL ON UPDATE CASCADE,
+    ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT "onboarding_documents_reviewed_by_id_fkey"
     FOREIGN KEY ("reviewed_by_id") REFERENCES "auth"."users"("id")
     ON DELETE SET NULL ON UPDATE CASCADE,
