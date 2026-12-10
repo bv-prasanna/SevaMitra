@@ -38,7 +38,7 @@ export function isPendingBookingDraft(value: unknown): value is PendingBookingDr
     typeof p.offeringId === 'string' && typeof p.townVillageId === 'string' &&
     typeof p.scheduledDate === 'string' &&
     typeof p.scheduledStartTime === 'string' && typeof p.scheduledEndTime === 'string' &&
-    (p.confirmedTotal===undefined || (typeof p.confirmedTotal==='string' && /^\\d{1,9}\\.\\d{2}$/.test(p.confirmedTotal)));
+    (p.confirmedTotal===undefined || (typeof p.confirmedTotal==='string' && /^\d{1,9}\.\d{2}$/.test(p.confirmedTotal)));
 }
 
 /** Never replay a stored booking in a different authenticated account. */
