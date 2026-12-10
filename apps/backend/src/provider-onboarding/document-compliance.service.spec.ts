@@ -1,7 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { OnboardingDocumentStatus } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
-import { DocumentComplianceService } from './document-compliance.service';
+import { daysUntilExpiryIndia, DocumentComplianceService } from './document-compliance.service';
 
 describe('DocumentComplianceService', () => {
   let prisma: any;
@@ -26,6 +26,61 @@ describe('DocumentComplianceService', () => {
     };
     prisma.$transaction.mockImplementation(async (fn: (tx: any) => Promise<unknown>) => fn(prisma));
     service = new DocumentComplianceService(prisma as PrismaService);
+  });
+
+  it('calculates expiry reminder windows using the India calendar date', () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    expect(daysUntilExpiryIndia(new Date('2027-01-10T18:29:59.999Z'), now)).toBe(30);
+    expect(daysUntilExpiryIndia(new Date('2026-12-18T18:29:59.999Z'), now)).toBe(7);
+  });
+
+  it('sends 30-day and 7-day reminders once through the transactional outbox', async () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    prisma.onboardingDocument.findMany
+      .mockResolvedValueOnce([{
+        id: 'doc-30', status: OnboardingDocumentStatus.APPROVED, type: 'LICENSE',
+        expiresAt: new Date('2027-01-10T18:29:59.999Z'), category: { name: 'Electrical' },
+        application: { provider: { userId: 'user-30' } },
+      }])
+      .mockResolvedValueOnce([{
+        id: 'doc-7', status: OnboardingDocumentStatus.PENDING, type: 'SKILL_CERTIFICATE',
+        expiresAt: new Date('2026-12-18T18:29:59.999Z'), category: null,
+        application: { provider: { userId: 'user-7' } },
+      }]);
+    const result = await service.processExpiringDocumentReminders(now);
+    expect(result).toEqual({ examined: 2, reminders30: 1, reminders7: 1, skipped: 0 });
+    expect(prisma.onboardingDocument.updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        id: 'doc-30', status: OnboardingDocumentStatus.APPROVED,
+        expiresAt: { gt: now }, reminder30SentAt: null,
+      },
+      data: { reminder30SentAt: now },
+    });
+    expect(prisma.onboardingDocument.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: 'doc-7', status: OnboardingDocumentStatus.PENDING,
+        expiresAt: { gt: now }, reminder7SentAt: null,
+      },
+      data: { reminder7SentAt: now },
+    });
+    expect(prisma.notification.createMany).toHaveBeenCalledTimes(2);
+    expect(prisma.onboardingDocumentActivity.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not duplicate a reminder when a concurrent scheduler has already claimed it', async () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    prisma.onboardingDocument.findMany
+      .mockResolvedValueOnce([{
+        id: 'doc-30', status: OnboardingDocumentStatus.APPROVED, type: 'LICENSE',
+        expiresAt: new Date('2027-01-10T18:29:59.999Z'), category: null,
+        application: { provider: { userId: 'user-30' } },
+      }])
+      .mockResolvedValueOnce([]);
+    prisma.onboardingDocument.updateMany.mockResolvedValue({ count: 0 });
+    const result = await service.processExpiringDocumentReminders(now);
+    expect(result).toEqual({ examined: 1, reminders30: 0, reminders7: 0, skipped: 1 });
+    expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    expect(prisma.onboardingDocumentActivity.create).not.toHaveBeenCalled();
   });
 
   it('expires a due category document and suspends only active offerings in that category', async () => {
