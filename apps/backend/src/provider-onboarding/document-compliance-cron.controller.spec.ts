@@ -16,7 +16,7 @@ describe('private provider document expiry cron authorization', () => {
 
   beforeEach(() => {
     run = jest.fn().mockResolvedValue({ examined: 0, expired: 0, suspendedOfferings: 0, skipped: 0 });
-    reminders = jest.fn().mockResolvedValue({ examined: 0, reminders30: 0, reminders7: 0, skipped: 0 });
+    reminders = jest.fn().mockResolvedValue({ examined: 0, reminderExamined: 0, reminders30: 0, reminders7: 0, reminderSkipped: 0, skipped: 0 });
     config = { get: jest.fn().mockReturnValue(secret) };
     controller = new DocumentComplianceCronController(
       config as unknown as ConfigService,
