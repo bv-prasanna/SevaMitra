@@ -3,6 +3,8 @@ CREATE TYPE "marketplace"."OnboardingDocumentStatus" AS ENUM ('PENDING','APPROVE
 ALTER TABLE "marketplace"."onboarding_documents"
   ADD COLUMN "category_id" TEXT,
   ADD COLUMN "expires_at" TIMESTAMP(3),
+  ADD COLUMN "reminder_30_sent_at" TIMESTAMP(3),
+  ADD COLUMN "reminder_7_sent_at" TIMESTAMP(3),
   ADD COLUMN "status" "marketplace"."OnboardingDocumentStatus" NOT NULL DEFAULT 'PENDING',
   ADD COLUMN "reviewed_at" TIMESTAMP(3),
   ADD COLUMN "reviewed_by_id" TEXT,
