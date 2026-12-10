@@ -86,7 +86,7 @@ export default function ProviderManage(){
  <Text style={styles.section}>Current offerings</Text>
  {offers.map(o=><View key={o.id} style={styles.card}><Text style={styles.label}>{services.find(s=>s.id===o.serviceId)?.name||o.serviceId}</Text>
  <Text>{o.pricingModel} · {o.amount===null?"Quote":"INR "+o.amount}</Text><Text style={styles.muted}>{o.isActive?"Listed":"Paused"}</Text>
- <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSession("PATCH",`/provider-offerings/me/${o.id}`,{isActive:!o.isActive}),"Offering changed")}><Text style={styles.white}>{o.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
+ <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSessionOrQueue("PATCH",`/provider-offerings/me/${o.id}`,{isActive:!o.isActive},"provider"),"Offering changed")}><Text style={styles.white}>{o.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
  <View style={styles.card}><Text style={styles.section}>Add a service</Text>
  {choices("Service",services,serviceId,setServiceId)}
  {choices("Pricing",pricing.map(p=>({id:p,name:p.replaceAll("_"," ")})),pricingModel,setPricingModel)}
@@ -94,7 +94,7 @@ export default function ProviderManage(){
  <Pressable disabled={busy||!serviceId} style={styles.button} onPress={()=>void createOffer()}><Text style={styles.white}>Save service</Text></Pressable></View>
  <Text style={styles.section}>Working hours</Text>
  {hours.map(h=><View key={h.id} style={styles.card}><Text>{h.dayOfWeek} · {h.startTime}–{h.endTime} · {h.isActive?"Active":"Paused"}</Text>
- <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSession("PATCH",`/availability/working-hours/me/${h.id}`,{isActive:!h.isActive}),"Hours updated")}><Text style={styles.white}>{h.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
+ <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSessionOrQueue("PATCH",`/availability/working-hours/me/${h.id}`,{isActive:!h.isActive},"provider"),"Hours updated")}><Text style={styles.white}>{h.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
  <View style={styles.card}>
  {choices("Day",days.map(p=>({id:p,name:p})),day,setDay)}
  <TextInput style={styles.input} placeholder="Start HH:mm (09:00)" value={start} onChangeText={setStart}/>
