@@ -1,0 +1,135 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { OnboardingDocumentStatus } from '@prisma/client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { DocumentComplianceService } from './document-compliance.service';
+
+describe('DocumentComplianceService', () => {
+  let prisma: any;
+  let service: DocumentComplianceService;
+
+  beforeEach(() => {
+    prisma = {
+      onboardingDocument: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'new-doc', status: OnboardingDocumentStatus.APPROVED }),
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      providerOffering: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      $transaction: jest.fn(),
+    };
+    prisma.$transaction.mockImplementation(async (fn: (tx: any) => Promise<unknown>) => fn(prisma));
+    service = new DocumentComplianceService(prisma as PrismaService);
+  });
+
+  it('expires a due category document and suspends only active offerings in that category', async () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    prisma.onboardingDocument.findMany.mockResolvedValue([{
+      id: 'doc-1', categoryId: 'cat-a', type: 'LICENSE',
+      application: { providerId: 'provider-1' },
+    }]);
+    const result = await service.processExpiredDocuments(now);
+    expect(result).toEqual({ examined: 1, expired: 1, suspendedOfferings: 1, skipped: 0 });
+    expect(prisma.onboardingDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'doc-1', expiresAt: { lte: now } }),
+      data: { status: OnboardingDocumentStatus.EXPIRED },
+    }));
+    expect(prisma.providerOffering.updateMany).toHaveBeenCalledWith({
+      where: {
+        providerId: 'provider-1', isActive: true, complianceSuspendedAt: null,
+        service: { categoryId: 'cat-a' },
+      },
+      data: expect.objectContaining({
+        isActive: false, complianceSuspendedAt: now, complianceWasActive: true,
+      }),
+    });
+  });
+
+  it('applies provider-wide expiry when no service category is specified', async () => {
+    prisma.onboardingDocument.findMany.mockResolvedValue([{
+      id: 'doc-2', categoryId: null, type: 'BUSINESS_REGISTRATION',
+      application: { providerId: 'provider-1' },
+    }]);
+    await service.processExpiredDocuments(new Date());
+    expect(prisma.providerOffering.updateMany).toHaveBeenCalledWith({
+      where: { providerId: 'provider-1', isActive: true, complianceSuspendedAt: null },
+      data: expect.objectContaining({ isActive: false }),
+    });
+  });
+
+  it('does not duplicate suspension when another expiry worker wins the compare-and-set', async () => {
+    prisma.onboardingDocument.findMany.mockResolvedValue([{
+      id: 'doc-3', categoryId: 'cat-a', type: 'LICENSE',
+      application: { providerId: 'provider-1' },
+    }]);
+    prisma.onboardingDocument.updateMany.mockResolvedValue({ count: 0 });
+    const result = await service.processExpiredDocuments(new Date());
+    expect(result).toEqual({ examined: 1, expired: 0, suspendedOfferings: 0, skipped: 1 });
+    expect(prisma.providerOffering.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects approving an already expired document', async () => {
+    prisma.onboardingDocument.findUnique.mockResolvedValue({
+      id: 'doc-4', status: OnboardingDocumentStatus.EXPIRED,
+      expiresAt: new Date('2026-01-01T00:00:00.000Z'),
+      application: { id: 'app-1', providerId: 'provider-1' },
+      replacesDocument: null, replacesDocumentId: null,
+    });
+    await expect(service.review('doc-4', 'reviewer-1', { decision: 'APPROVED' }))
+      .rejects.toThrow(ConflictException);
+  });
+
+  it('returns not found for an unknown document', async () => {
+    prisma.onboardingDocument.findUnique.mockResolvedValue(null);
+    await expect(service.review('missing', 'reviewer-1', { decision: 'APPROVED' }))
+      .rejects.toThrow(NotFoundException);
+  });
+
+  it('replaces an expired predecessor and restores only offerings without other expired requirements', async () => {
+    prisma.onboardingDocument.findUnique.mockResolvedValue({
+      id: 'new-doc', applicationId: 'app-1', status: OnboardingDocumentStatus.PENDING,
+      type: 'LICENSE', categoryId: 'cat-a', expiresAt: new Date('2027-12-31T00:00:00.000Z'),
+      replacesDocumentId: 'old-doc',
+      application: { id: 'app-1', providerId: 'provider-1' },
+      replacesDocument: {
+        id: 'old-doc', applicationId: 'app-1', type: 'LICENSE',
+        categoryId: 'cat-a', status: OnboardingDocumentStatus.EXPIRED,
+      },
+    });
+    prisma.providerOffering.findMany.mockResolvedValue([{
+      id: 'offering-a', complianceWasActive: true, service: { categoryId: 'cat-a' },
+    }]);
+    await service.review('new-doc', 'reviewer-1', { decision: 'APPROVED' });
+    expect(prisma.onboardingDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'old-doc', status: { not: OnboardingDocumentStatus.REPLACED } }),
+      data: { status: OnboardingDocumentStatus.REPLACED },
+    }));
+    expect(prisma.providerOffering.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'offering-a', complianceSuspendedAt: { not: null } },
+      data: expect.objectContaining({ isActive: true, complianceSuspendedAt: null }),
+    }));
+  });
+
+  it('does not restore offerings while another expired provider-wide document remains', async () => {
+    prisma.onboardingDocument.findUnique.mockResolvedValue({
+      id: 'new-doc', applicationId: 'app-1', status: OnboardingDocumentStatus.PENDING,
+      type: 'LICENSE', categoryId: 'cat-a', expiresAt: new Date('2027-12-31T00:00:00.000Z'),
+      replacesDocumentId: 'old-doc',
+      application: { id: 'app-1', providerId: 'provider-1' },
+      replacesDocument: {
+        id: 'old-doc', applicationId: 'app-1', type: 'LICENSE',
+        categoryId: 'cat-a', status: OnboardingDocumentStatus.EXPIRED,
+      },
+    });
+    prisma.providerOffering.findMany.mockResolvedValue([{
+      id: 'offering-a', complianceWasActive: true, service: { categoryId: 'cat-a' },
+    }]);
+    prisma.onboardingDocument.findFirst.mockResolvedValue({ id: 'another-expired' });
+    await service.review('new-doc', 'reviewer-1', { decision: 'APPROVED' });
+    expect(prisma.providerOffering.updateMany).not.toHaveBeenCalled();
+  });
+});
