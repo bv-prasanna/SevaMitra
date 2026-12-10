@@ -120,7 +120,12 @@ export class ApplicationService {
       });
       if (!previous) throw new ConflictException('Renewal must reference your existing document of the same type and category');
     }
-    const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+    const expiresAt = dto.expiresAt
+      ? /^\\d{4}-\\d{2}-\\d{2}$/.test(dto.expiresAt)
+        // Date-only credentials expire at the end of that calendar day in India.
+        ? new Date(dto.expiresAt + 'T18:29:59.999Z')
+        : new Date(dto.expiresAt)
+      : null;
     if (expiresAt && expiresAt <= new Date()) {
       throw new ConflictException('Document expiry date must be in the future');
     }
