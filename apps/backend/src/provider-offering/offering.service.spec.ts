@@ -119,7 +119,7 @@ describe('OfferingService', () => {
       })).rejects.toThrow(ConflictException);
       expect(prisma.onboardingDocument.findFirst).toHaveBeenCalledWith(expect.objectContaining({
         where: expect.objectContaining({
-          application: { providerId: 'provider-1' },
+          application: { is: { providerId: 'provider-1' } },
           status: { in: ['EXPIRED', 'REJECTED'] },
         }),
       }));
