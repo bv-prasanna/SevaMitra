@@ -33,7 +33,7 @@ import { ApplicationDto } from './dto/responses/application.dto';
 import { ErrorResponseDto } from '../common/dto/error-response.dto';
 import { DocumentComplianceService } from './document-compliance.service';
 import { ReviewDocumentDto } from './dto/review-document.dto';
-import { OnboardingDocumentStatus } from '@prisma/client';
+import { ListComplianceDocumentsDto } from './dto/list-compliance-documents.dto';
 
 @ApiTags('Provider Onboarding')
 @ApiBearerAuth()
@@ -54,8 +54,8 @@ export class ApplicationAdminController {
 
   @Get('compliance-documents')
   @ApiOperation({ summary: 'List provider compliance documents awaiting review' })
-  listComplianceDocuments(@Query('status') status?: OnboardingDocumentStatus) {
-    return this.compliance.listForReview(status);
+  listComplianceDocuments(@Query() query: ListComplianceDocumentsDto) {
+    return this.compliance.listForReview(query.status);
   }
 
   @Post('compliance-documents/:documentId/review')
