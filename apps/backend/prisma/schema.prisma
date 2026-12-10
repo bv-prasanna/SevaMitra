@@ -633,6 +633,8 @@ model OnboardingDocument {
   categoryId String?             @map("category_id")
   category   ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   expiresAt DateTime?             @map("expires_at")
+  reminder30SentAt DateTime? @map("reminder_30_sent_at")
+  reminder7SentAt DateTime? @map("reminder_7_sent_at")
   status OnboardingDocumentStatus @default(PENDING)
   reviewedAt DateTime?            @map("reviewed_at")
   reviewedById String?            @map("reviewed_by_id")
