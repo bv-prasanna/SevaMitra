@@ -16,6 +16,8 @@ describe('OfferingService', () => {
       update: jest.Mock;
       delete: jest.Mock;
     };
+    service: { findUnique: jest.Mock };
+    onboardingDocument: { findFirst: jest.Mock };
   };
   let providerService: { getActiveProfileOrThrow: jest.Mock };
   let serviceService: { assertExistsOrThrow: jest.Mock };
@@ -34,6 +36,8 @@ describe('OfferingService', () => {
         update: jest.fn(),
         delete: jest.fn(),
       },
+      service: { findUnique: jest.fn().mockResolvedValue({ categoryId: 'category-1' }) },
+      onboardingDocument: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     providerService = {
       getActiveProfileOrThrow: jest.fn().mockResolvedValue(activeProvider),
@@ -105,6 +109,21 @@ describe('OfferingService', () => {
           variantId: 'var-1',
         }),
       });
+    });
+
+    it('blocks creating an offering in a category with an expired provider-wide compliance document', async () => {
+      prisma.providerOffering.findFirst.mockResolvedValue(null);
+      prisma.onboardingDocument.findFirst.mockResolvedValue({ id: 'expired-doc' });
+      await expect(service.create('user-1', {
+        serviceId: 'svc-1', pricingModel: PricingModel.FIXED, amount: 100,
+      })).rejects.toThrow(ConflictException);
+      expect(prisma.onboardingDocument.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({
+          application: { providerId: 'provider-1' },
+          status: { in: ['EXPIRED', 'REJECTED'] },
+        }),
+      }));
+      expect(prisma.providerOffering.create).not.toHaveBeenCalled();
     });
 
     it('checks for a duplicate scoped by the null variant when none is given', async () => {
@@ -181,6 +200,17 @@ describe('OfferingService', () => {
         'svc-2',
         'var-2',
       );
+    });
+  });
+
+    it('does not allow a provider to reactivate an offering while compliance-suspended', async () => {
+      prisma.providerOffering.findUnique.mockResolvedValue({
+        id: 'offering-1', providerId: 'provider-1', serviceId: 'svc-1',
+        complianceSuspendedAt: new Date(),
+      });
+      await expect(service.update('user-1', 'offering-1', { isActive: true }))
+        .rejects.toThrow(ConflictException);
+      expect(prisma.providerOffering.update).not.toHaveBeenCalled();
     });
   });
 
