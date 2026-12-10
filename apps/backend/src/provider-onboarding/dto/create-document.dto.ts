@@ -36,7 +36,7 @@ export class CreateDocumentDto {
   @ApiProperty({ required: false, description: 'Optional expiry date for a regulated/compliance document' })
   @IsOptional()
   @IsDateString()
-  @Matches(/^(?:\\d{4}-\\d{2}-\\d{2}|\\d{4}-\\d{2}-\\d{2}T.+(?:Z|[+-]\\d{2}:\\d{2}))$/)
+  @Matches(/^(?:\d{4}-\d{2}-\d{2}|\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2}))$/)
   expiresAt?: string;
 
   @ApiProperty({ required: false, description: 'Optional service category; omitted means provider-wide compliance scope' })
