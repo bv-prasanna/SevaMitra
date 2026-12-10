@@ -58,7 +58,9 @@ export class DocumentComplianceService {
         where: {
           id: documentId,
           status: document.status,
-          ...(document.expiresAt ? { expiresAt: { gt: now } } : {}),
+          ...(dto.decision === 'APPROVED' && document.expiresAt
+            ? { expiresAt: { gt: now } }
+            : {}),
         },
         data: {
           status: nextStatus,
