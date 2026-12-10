@@ -37,7 +37,7 @@ export class OfferingService {
     });
     const blockedDocument = await this.prisma.onboardingDocument.findFirst({
       where: {
-        application: { providerId: provider.id },
+        application: { is: { providerId: provider.id } },
         status: { in: [OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REJECTED] },
         OR: [{ categoryId: null }, { categoryId: service?.categoryId ?? '__missing_category__' }],
       },
