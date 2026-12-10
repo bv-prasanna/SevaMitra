@@ -21,6 +21,7 @@ describe('DocumentComplianceService', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      onboardingDocumentActivity: { create: jest.fn().mockResolvedValue({ id: 'activity-1' }) },
       $transaction: jest.fn(),
     };
     prisma.$transaction.mockImplementation(async (fn: (tx: any) => Promise<unknown>) => fn(prisma));
@@ -30,7 +31,7 @@ describe('DocumentComplianceService', () => {
   it('expires a due category document and suspends only active offerings in that category', async () => {
     const now = new Date('2026-12-11T10:00:00.000Z');
     prisma.onboardingDocument.findMany.mockResolvedValue([{
-      id: 'doc-1', categoryId: 'cat-a', type: 'LICENSE', category: { name: 'Electrical' },
+      id: 'doc-1', categoryId: 'cat-a', type: 'LICENSE', status: OnboardingDocumentStatus.APPROVED, category: { name: 'Electrical' },
       application: { providerId: 'provider-1', provider: { userId: 'user-1' } },
     }]);
     const result = await service.processExpiredDocuments(now);
@@ -48,6 +49,9 @@ describe('DocumentComplianceService', () => {
         isActive: false, complianceSuspendedAt: now, complianceWasActive: true,
       }),
     });
+    expect(prisma.onboardingDocumentActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ documentId: 'doc-1', action: 'SYSTEM_EXPIRED', toStatus: OnboardingDocumentStatus.EXPIRED, actorId: null }),
+    });
     expect(prisma.notification.createMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({ userId: 'user-1', deliveryKey: 'provider-doc-expiry:doc-1:user:user-1' })],
       skipDuplicates: true,
@@ -56,7 +60,7 @@ describe('DocumentComplianceService', () => {
 
   it('applies provider-wide expiry when no service category is specified', async () => {
     prisma.onboardingDocument.findMany.mockResolvedValue([{
-      id: 'doc-2', categoryId: null, type: 'BUSINESS_REGISTRATION', category: null,
+      id: 'doc-2', categoryId: null, type: 'BUSINESS_REGISTRATION', status: OnboardingDocumentStatus.APPROVED, category: null,
       application: { providerId: 'provider-1', provider: { userId: 'user-1' } },
     }]);
     await service.processExpiredDocuments(new Date());
@@ -68,7 +72,7 @@ describe('DocumentComplianceService', () => {
 
   it('does not duplicate suspension when another expiry worker wins the compare-and-set', async () => {
     prisma.onboardingDocument.findMany.mockResolvedValue([{
-      id: 'doc-3', categoryId: 'cat-a', type: 'LICENSE', category: { name: 'Electrical' },
+      id: 'doc-3', categoryId: 'cat-a', type: 'LICENSE', status: OnboardingDocumentStatus.PENDING, category: { name: 'Electrical' },
       application: { providerId: 'provider-1', provider: { userId: 'user-1' } },
     }]);
     prisma.onboardingDocument.updateMany.mockResolvedValue({ count: 0 });
