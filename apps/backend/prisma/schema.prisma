@@ -85,6 +85,7 @@ model User {
   createdIncidentSlaPolicies IncidentSlaPolicy[] @relation("IncidentSlaPolicyCreator")
   approvedIncidentSlaPolicies IncidentSlaPolicy[] @relation("IncidentSlaPolicyApprover")
   createdIncidentSlaHolidays IncidentSlaHoliday[] @relation("IncidentSlaHolidayCreator")
+  reviewedOnboardingDocuments OnboardingDocument[] @relation("OnboardingDocumentReviewer")
 
   @@map("users")
   @@schema("auth")
@@ -562,6 +563,16 @@ enum OnboardingDocumentType {
   @@schema("marketplace")
 }
 
+enum OnboardingDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  REPLACED
+
+  @@schema("marketplace")
+}
+
 /// One application per ProviderProfile (rejection allows resubmission by
 /// resetting this same row — see docs/modules/PROVIDER_ONBOARDING_IMPLEMENTATION.md
 /// §4 — rather than accumulating a new row per attempt).
@@ -601,10 +612,23 @@ model OnboardingDocument {
   type    OnboardingDocumentType
   fileUrl String                 @map("file_url")
   label   String?
+  categoryId String?             @map("category_id")
+  category   ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  expiresAt DateTime?             @map("expires_at")
+  status OnboardingDocumentStatus @default(PENDING)
+  reviewedAt DateTime?            @map("reviewed_at")
+  reviewedById String?            @map("reviewed_by_id")
+  reviewer User?                  @relation("OnboardingDocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewNote String?              @map("review_note")
+  replacesDocumentId String?      @map("replaces_document_id")
+  replacesDocument OnboardingDocument? @relation("OnboardingDocumentRenewal", fields: [replacesDocumentId], references: [id], onDelete: SetNull)
+  renewedBy OnboardingDocument[]  @relation("OnboardingDocumentRenewal")
 
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([applicationId])
+  @@index([status, expiresAt])
+  @@index([categoryId])
   @@map("onboarding_documents")
   @@schema("marketplace")
 }
@@ -634,6 +658,7 @@ model ServiceCategory {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   services          Service[]
+  onboardingDocuments OnboardingDocument[]
   commissionRules   CommissionRule[]
   settlementConfigs SettlementConfig[]
   refundPolicies    RefundPolicy[]
@@ -750,6 +775,9 @@ model ProviderOffering {
   currency      String       @default("INR")
   notes         String?
   isActive      Boolean      @default(true) @map("is_active")
+  complianceSuspendedAt DateTime? @map("compliance_suspended_at")
+  complianceSuspensionReason String? @map("compliance_suspension_reason")
+  complianceWasActive Boolean @default(false) @map("compliance_was_active")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
