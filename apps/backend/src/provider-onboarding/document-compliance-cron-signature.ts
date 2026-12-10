@@ -11,7 +11,7 @@ export function validProviderDocumentCronSignature(
 ): boolean {
   if (
     !secret || secret.length < 32 ||
-    !timestamp || !/^\\d{13}$/.test(timestamp) ||
+    !timestamp || !/^\d{13}$/.test(timestamp) ||
     !signature || !/^[a-fA-F0-9]{64}$/.test(signature)
   ) return false;
   const requestTime = Number(timestamp);
