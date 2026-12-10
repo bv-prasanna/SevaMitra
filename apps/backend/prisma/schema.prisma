@@ -631,7 +631,7 @@ model OnboardingDocument {
   fileUrl String                 @map("file_url")
   label   String?
   categoryId String?             @map("category_id")
-  category   ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  category   ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   expiresAt DateTime?             @map("expires_at")
   status OnboardingDocumentStatus @default(PENDING)
   reviewedAt DateTime?            @map("reviewed_at")
