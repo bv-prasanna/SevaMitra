@@ -24,6 +24,21 @@ export class DocumentDto {
   })
   label: string | null;
 
+  @ApiProperty({ required: false, nullable: true })
+  categoryId: string | null;
+
+  @ApiProperty({ required: false, nullable: true })
+  expiresAt: Date | null;
+
+  @ApiProperty()
+  status: string;
+
+  @ApiProperty({ required: false, nullable: true })
+  reviewedAt: Date | null;
+
+  @ApiProperty({ required: false, nullable: true })
+  reviewNote: string | null;
+
   @ApiProperty()
   createdAt: Date;
 }
