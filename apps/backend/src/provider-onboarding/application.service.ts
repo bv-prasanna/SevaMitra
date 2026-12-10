@@ -105,12 +105,34 @@ export class ApplicationService {
     dto: CreateDocumentDto,
   ): Promise<OnboardingDocument> {
     const application = await this.findOwn(userId);
+    if (dto.categoryId) {
+      const category = await this.prisma.serviceCategory.findUnique({ where: { id: dto.categoryId }, select: { id: true } });
+      if (!category) throw new NotFoundException('Service category not found');
+    }
+    if (dto.replacesDocumentId) {
+      const previous = await this.prisma.onboardingDocument.findFirst({
+        where: {
+          id: dto.replacesDocumentId,
+          applicationId: application.id,
+          type: dto.type,
+          categoryId: dto.categoryId ?? null,
+        },
+      });
+      if (!previous) throw new ConflictException('Renewal must reference your existing document of the same type and category');
+    }
+    const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+    if (expiresAt && !Number.isFinite(expiresAt.getTime())) {
+      throw new ConflictException('Document expiry date is invalid');
+    }
     return this.prisma.onboardingDocument.create({
       data: {
         applicationId: application.id,
         type: dto.type,
         fileUrl: dto.fileUrl,
         label: dto.label,
+        categoryId: dto.categoryId,
+        expiresAt,
+        replacesDocumentId: dto.replacesDocumentId,
       },
     });
   }
