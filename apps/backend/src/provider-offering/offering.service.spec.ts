@@ -201,7 +201,6 @@ describe('OfferingService', () => {
         'var-2',
       );
     });
-  });
 
     it('does not allow a provider to reactivate an offering while compliance-suspended', async () => {
       prisma.providerOffering.findUnique.mockResolvedValue({
