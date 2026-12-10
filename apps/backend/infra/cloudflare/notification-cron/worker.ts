@@ -14,6 +14,11 @@ const JOBS = [
     message: 'SevaMitra.IncidentSla.v1\nPOST\n/api/v1/internal/incidents/sla/process-due\n',
     label: 'Incident SLA scheduler',
   },
+  {
+    path: '/api/v1/internal/provider-documents/process-expired',
+    message: 'SevaMitra.ProviderDocumentExpiry.v1\nPOST\n/api/v1/internal/provider-documents/process-expired\n',
+    label: 'Provider document expiry',
+  },
 ] as const;
 
 async function postSigned(env: Env, job: (typeof JOBS)[number]): Promise<void> {
