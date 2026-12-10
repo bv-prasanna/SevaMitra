@@ -3,6 +3,14 @@ import {eventLocationHeaders} from "./event-location";
 import {canReplayBookingDraft} from "./booking-pending";
 import {shouldClearStoredSessionOnRefreshError} from "./session-policy";
 import {ApiClient,extractOtpLoginTokens,type SessionTokenPair} from "@sevamitra/api-client";
+import {
+  clearOfflineQueue,
+  clearOfflineQueueForOtherUsers,
+  enqueueOfflineMutation,
+  syncOfflineQueue,
+  type OfflineMutation,
+} from "./offline-queue";
+import type {OfflineRole} from "./offline-queue-policy";
 
 export const API_BASE=process.env.EXPO_PUBLIC_API_BASE_URL||"";
 const KEY="sevamitra.mobile.session.v1";
@@ -28,6 +36,7 @@ export async function saveSession(tokens:SessionTokenPair,userId:string):Promise
    try{owned=canReplayBookingDraft(JSON.parse(raw),userId)}catch{/* stale draft */}
    if(!owned)await SecureStore.deleteItemAsync(PENDING_BOOKING_KEY);
   }
+  await clearOfflineQueueForOtherUsers(userId);
   await SecureStore.setItemAsync(KEY,JSON.stringify(stored));
  });
 }
@@ -67,7 +76,12 @@ function extractTokensFromRefresh(value:unknown):SessionTokenPair{
  if(!t||typeof t.accessToken!=="string"||!t.accessToken||typeof t.refreshToken!=="string"||!t.refreshToken||typeof t.expiresIn!=="number"||t.expiresIn<=0)throw new Error("Invalid refreshed session");
  return {accessToken:t.accessToken,refreshToken:t.refreshToken,expiresIn:t.expiresIn};
 }
-export async function requestWithSession<T=unknown>(method:"GET"|"POST"|"PATCH"|"PUT"|"DELETE",path:string,body?:unknown):Promise<T>{
+export async function requestWithSession<T=unknown>(
+ method:"GET"|"POST"|"PATCH"|"PUT"|"DELETE",
+ path:string,
+ body?:unknown,
+ idempotencyKey?:string,
+):Promise<T>{
  if(!API_BASE)throw new Error("Service is temporarily unavailable. Please contact support.");
  let session=await loadSession();
  if(!session)throw new Error("Please sign in first");
@@ -76,10 +90,10 @@ export async function requestWithSession<T=unknown>(method:"GET"|"POST"|"PATCH"|
  const execute=(token:string)=>{
   const api=new ApiClient(API_BASE,()=>token);
   if(method==="GET")return api.get<T>(path);
-  if(method==="POST")return api.post<T>(path,body,{headers:geo});
-  if(method==="PATCH")return api.patch<T>(path,body,{headers:geo});
-  if(method==="PUT")return api.put<T>(path,body,{headers:geo});
-  return api.delete<T>(path,{headers:geo});
+  if(method==="POST")return api.post<T>(path,body,{headers:geo,...(idempotencyKey?{idempotencyKey}:{})});
+  if(method==="PATCH")return api.patch<T>(path,body,{headers:geo,...(idempotencyKey?{idempotencyKey}:{})});
+  if(method==="PUT")return api.put<T>(path,body,{headers:geo,...(idempotencyKey?{idempotencyKey}:{})});
+  return api.delete<T>(path,{headers:geo,...(idempotencyKey?{idempotencyKey}:{})});
  };
  try{return await execute(session.accessToken)}
  catch(e){if((e as {status?:number}).status!==401)throw e;const renewed=await refreshSession(session);return execute(renewed.accessToken)}
@@ -102,9 +116,45 @@ export async function signOut():Promise<void>{
    await SecureStore.deleteItemAsync(KEY);
    // Do not carry an offline booking draft into another user's session.
    await SecureStore.deleteItemAsync(PENDING_BOOKING_KEY);
+   await clearOfflineQueue();
  });
  if(s&&API_BASE)try{await new ApiClient(API_BASE).logout({refreshToken:s.refreshToken})}catch{/* already signed out locally */}
 }
+
+export type OfflineMutationResult<T> =
+ | { queued: false; value: T }
+ | { queued: true; entry: OfflineMutation };
+
+/** Queue only allowlisted repeatable profile/configuration updates after a connectivity failure. */
+export async function requestWithSessionOrQueue<T=unknown>(
+ method:"PATCH"|"PUT",
+ path:string,
+ body:unknown,
+ role:OfflineRole,
+):Promise<OfflineMutationResult<T>>{
+ try{
+  return {queued:false,value:await requestWithSession<T>(method,path,body)};
+ }catch(error){
+  const status=(error as {status?:number})?.status;
+  const retryable=status===0||status===408||status===425||status===429||(typeof status==="number"&&status>=500);
+  if(!retryable)throw error;
+  const userId=await sessionUserId();
+  if(!userId)throw error;
+  const entry=await enqueueOfflineMutation({ownerUserId:userId,role,method,path,body});
+  return {queued:true,entry};
+ }
+}
+
+/** Sync is sequential and role-scoped. The API remains the final authorization authority. */
+export async function syncOfflineChanges(role:OfflineRole){
+ const userId=await sessionUserId();
+ if(!userId)return {examined:0,sent:0,retried:0,conflicts:0,blocked:0,skipped:0};
+ return syncOfflineQueue(userId,role,async entry=>{
+  if(await sessionUserId()!==userId)throw Object.assign(new Error("Account changed before this update could sync."),{status:403});
+  await requestWithSession(entry.method,entry.path,entry.body,entry.idempotencyKey);
+ });
+}
+
 /** Navigation is derived from an authenticated server-side IAM/profile check.
  * This is only a menu hint. Every API endpoint independently enforces access.
  */
