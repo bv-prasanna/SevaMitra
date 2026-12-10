@@ -2,7 +2,7 @@
 
 ## Scope
 
-Provider onboarding evidence can carry an optional expiry date and optional service-category scope. A document without a category applies provider-wide. Category-scoped documents affect only offerings whose service belongs to that category.
+Provider onboarding evidence can carry an optional expiry date and optional service-category scope. Date-only values are interpreted through 23:59:59.999 Asia/Kolkata; full ISO timestamps retain their explicit instant. A document without a category applies provider-wide. Category-scoped documents affect only offerings whose service belongs to that category.
 
 ## Provider workflow
 
@@ -10,7 +10,7 @@ Provider onboarding evidence can carry an optional expiry date and optional serv
 2. The API persists a private storage key, not a public URL. External document URL submission remains disabled.
 3. New documents enter `PENDING`. An authorized onboarding reviewer uses `GET /api/v1/provider-onboarding/applications/compliance-documents` and `POST /api/v1/provider-onboarding/applications/compliance-documents/:documentId/review`.
 4. An approved renewal can replace only a document from the same application, document type and service category. The predecessor becomes `REPLACED`.
-5. Rejected and expired documents create a compliance hold. The hold deactivates only currently active offerings in the document's category, or all offerings for provider-wide documents.
+5. Rejected and expired documents create a compliance hold. Every review, replacement and automated expiry writes an immutable document activity row; provider-facing in-app notices are inserted into the notification outbox with unique delivery keys. The hold deactivates only currently active offerings in the document's category, or all offerings for provider-wide documents.
 
 ## Expiry scheduler
 
