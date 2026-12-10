@@ -36,6 +36,12 @@ export class DocumentComplianceCronController {
       this.compliance.processExpiredDocuments(),
       this.compliance.processExpiringDocumentReminders(),
     ]);
-    return { ...expiry, ...reminders };
+    return {
+      ...expiry,
+      reminderExamined: reminders.examined,
+      reminders30: reminders.reminders30,
+      reminders7: reminders.reminders7,
+      reminderSkipped: reminders.skipped,
+    };
   }
 }
