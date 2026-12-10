@@ -67,9 +67,19 @@ export class DocumentComplianceService {
         },
       });
       if (changed.count !== 1) throw new ConflictException('Document changed during review');
+      await tx.onboardingDocumentActivity.create({
+        data: {
+          documentId,
+          action: 'REVIEW_' + dto.decision,
+          fromStatus: document.status,
+          toStatus: nextStatus,
+          actorId: reviewerId,
+          note: dto.reviewNote?.trim() || null,
+        },
+      });
 
       if (dto.decision === 'APPROVED' && document.replacesDocumentId) {
-        await tx.onboardingDocument.updateMany({
+        const replaced = await tx.onboardingDocument.updateMany({
           where: {
             id: document.replacesDocumentId,
             applicationId: document.applicationId,
@@ -78,6 +88,19 @@ export class DocumentComplianceService {
             status: { not: OnboardingDocumentStatus.REPLACED },
           },
           data: { status: OnboardingDocumentStatus.REPLACED },
+        });
+        if (replaced.count !== 1) {
+          throw new ConflictException('The previous document was already renewed; refresh the application');
+        }
+        await tx.onboardingDocumentActivity.create({
+          data: {
+            documentId: document.replacesDocumentId,
+            action: 'REPLACED_BY_RENEWAL',
+            fromStatus: document.replacesDocument!.status,
+            toStatus: OnboardingDocumentStatus.REPLACED,
+            actorId: reviewerId,
+            note: 'Replaced by approved renewal document ' + documentId,
+          },
         });
       }
 
@@ -126,6 +149,7 @@ export class DocumentComplianceService {
         category: { select: { name: true } },
         categoryId: true,
         type: true,
+        status: true,
       },
       orderBy: { expiresAt: 'asc' },
       take: 100,
@@ -144,6 +168,16 @@ export class DocumentComplianceService {
           data: { status: OnboardingDocumentStatus.EXPIRED },
         });
         if (changed.count !== 1) return null;
+        await tx.onboardingDocumentActivity.create({
+          data: {
+            documentId: document.id,
+            action: 'SYSTEM_EXPIRED',
+            fromStatus: document.status,
+            toStatus: OnboardingDocumentStatus.EXPIRED,
+            actorId: null,
+            note: 'Automatically expired by the provider compliance scheduler.',
+          },
+        });
         const count = await this.suspendApplicableOfferings(
           tx,
           document.application.providerId,
