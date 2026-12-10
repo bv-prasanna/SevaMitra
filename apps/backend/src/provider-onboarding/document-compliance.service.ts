@@ -1,3 +1,8 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { NotificationChannel, NotificationStatus, OnboardingDocumentStatus, Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { ReviewDocumentDto } from './dto/review-document.dto';
+
 export function daysUntilExpiryIndia(expiresAt: Date, now: Date): number {
   const dayOrdinal = (value: Date) => {
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -11,11 +16,6 @@ export function daysUntilExpiryIndia(expiresAt: Date, now: Date): number {
   };
   return dayOrdinal(expiresAt) - dayOrdinal(now);
 }
-
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { NotificationChannel, NotificationStatus, OnboardingDocumentStatus, Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
-import { ReviewDocumentDto } from './dto/review-document.dto';
 
 @Injectable()
 export class DocumentComplianceService {
