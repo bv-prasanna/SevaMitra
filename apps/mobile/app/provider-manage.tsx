@@ -2,7 +2,8 @@ import React,{useEffect,useState} from "react";
 import{Alert,SafeAreaView,ScrollView,View,Text,TextInput,Pressable,StyleSheet}from"react-native";
 import{router}from"expo-router";
 import{WorkspaceHero,MobileFeedback}from"../src/components/WorkspaceHero";
-import{requestWithSession}from"../src/session";
+import{requestWithSession,requestWithSessionOrQueue}from"../src/session";
+import{OfflineQueuePanel}from"../src/components/OfflineQueuePanel";
 
 type Service={id:string;name:string;isActive:boolean};
 type Offering={id:string;serviceId:string;pricingModel:string;amount:string|null;isActive:boolean};
@@ -38,7 +39,14 @@ export default function ProviderManage(){
  }
  useEffect(()=>{void load()},[]);
  async function save(fn:()=>Promise<unknown>,success:string){
-  setBusy(true);try{await fn();const refreshed=await load();setMessage(refreshed?success:"Change saved, but some sections could not be refreshed. Check the current state before retrying.")}catch(e){setMessage(msg(e))}finally{setBusy(false)}
+  setBusy(true);try{
+   const result=await fn();
+   if(result&&typeof result==="object"&&(result as {queued?:boolean}).queued===true){
+    setMessage(success+" saved securely on this device. It will sync when the connection is available.");
+    return;
+   }
+   const refreshed=await load();setMessage(refreshed?success:"Change saved, but some sections could not be refreshed. Check the current state before retrying.");
+  }catch(e){setMessage(msg(e))}finally{setBusy(false)}
  }
  async function selectArea(which:"state"|"district"|"taluk",id:string){
   try{
@@ -66,16 +74,19 @@ export default function ProviderManage(){
  }
  async function saveArea(){
   if(!town)return;const r=Number(radius);if(!Number.isFinite(r)||r<0||r>200){setMessage("Radius must be 0–200 km");return}
-  await save(()=>requestWithSession(hasCoverage?"PATCH":"POST","/serviceability/coverage/me",{primaryTownVillageId:town,radiusKm:r}),"Coverage saved");
+  await save(()=>hasCoverage
+   ?requestWithSessionOrQueue("PATCH","/serviceability/coverage/me",{primaryTownVillageId:town,radiusKm:r},"provider")
+   :requestWithSession("POST","/serviceability/coverage/me",{primaryTownVillageId:town,radiusKm:r}),"Coverage saved");
  }
  return <SafeAreaView style={styles.safe}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
  <View style={styles.top}><Pressable onPress={()=>router.back()}><Text style={styles.link}>← Provider workspace</Text></Pressable><Pressable onPress={()=>void load()}><Text style={styles.link}>↻ Refresh</Text></Pressable></View>
  <WorkspaceHero category="Provider tools" title="Services & coverage" description="Set your live services, working hours and approved service areas."/>
+ <OfflineQueuePanel role="provider"/>
  {!!message&&<MobileFeedback message={message} kind={/saved|changed/i.test(message)?"success":"error"}/>}
  <Text style={styles.section}>Current offerings</Text>
  {offers.map(o=><View key={o.id} style={styles.card}><Text style={styles.label}>{services.find(s=>s.id===o.serviceId)?.name||o.serviceId}</Text>
  <Text>{o.pricingModel} · {o.amount===null?"Quote":"INR "+o.amount}</Text><Text style={styles.muted}>{o.isActive?"Listed":"Paused"}</Text>
- <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSession("PATCH",`/provider-offerings/me/${o.id}`,{isActive:!o.isActive}),"Offering changed")}><Text style={styles.white}>{o.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
+ <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSessionOrQueue("PATCH",`/provider-offerings/me/${o.id}`,{isActive:!o.isActive},"provider"),"Offering changed")}><Text style={styles.white}>{o.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
  <View style={styles.card}><Text style={styles.section}>Add a service</Text>
  {choices("Service",services,serviceId,setServiceId)}
  {choices("Pricing",pricing.map(p=>({id:p,name:p.replaceAll("_"," ")})),pricingModel,setPricingModel)}
@@ -83,7 +94,7 @@ export default function ProviderManage(){
  <Pressable disabled={busy||!serviceId} style={styles.button} onPress={()=>void createOffer()}><Text style={styles.white}>Save service</Text></Pressable></View>
  <Text style={styles.section}>Working hours</Text>
  {hours.map(h=><View key={h.id} style={styles.card}><Text>{h.dayOfWeek} · {h.startTime}–{h.endTime} · {h.isActive?"Active":"Paused"}</Text>
- <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSession("PATCH",`/availability/working-hours/me/${h.id}`,{isActive:!h.isActive}),"Hours updated")}><Text style={styles.white}>{h.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
+ <Pressable disabled={busy} style={styles.button} onPress={()=>void save(()=>requestWithSessionOrQueue("PATCH",`/availability/working-hours/me/${h.id}`,{isActive:!h.isActive},"provider"),"Hours updated")}><Text style={styles.white}>{h.isActive?"Pause":"Activate"}</Text></Pressable></View>)}
  <View style={styles.card}>
  {choices("Day",days.map(p=>({id:p,name:p})),day,setDay)}
  <TextInput style={styles.input} placeholder="Start HH:mm (09:00)" value={start} onChangeText={setStart}/>
