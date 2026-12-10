@@ -84,7 +84,7 @@ export class DocumentComplianceService {
         },
       });
       if (changed.count !== 1) throw new ConflictException('Document changed during review');
-      await tx.onboardingDocumentActivity.create({
+      const reviewActivity = await tx.onboardingDocumentActivity.create({
         data: {
           documentId,
           action: 'REVIEW_' + dto.decision,
@@ -129,21 +129,26 @@ export class DocumentComplianceService {
           now,
           'Compliance document rejected',
         );
-        await tx.notification.createMany({
-          data: [{
-            userId: document.application.provider.userId,
-            channel: NotificationChannel.IN_APP,
-            title: 'Provider document needs attention',
-            body: 'A compliance document was rejected. Review the note and upload a corrected document to restore affected services.',
-            status: NotificationStatus.PENDING,
-            nextAttemptAt: now,
-            deliveryKey: `provider-doc-review:${document.id}:REJECTED:user:${document.application.provider.userId}`,
-          }],
-          skipDuplicates: true,
-        });
       } else {
         await this.restoreEligibleOfferings(tx, document.application.providerId);
       }
+
+      await tx.notification.createMany({
+        data: [{
+          userId: document.application.provider.userId,
+          channel: NotificationChannel.IN_APP,
+          title: dto.decision === 'APPROVED'
+            ? 'Provider document approved'
+            : 'Provider document needs attention',
+          body: dto.decision === 'APPROVED'
+            ? 'A compliance document was approved. Affected services are restored only when all applicable compliance holds are cleared.'
+            : 'A compliance document was rejected. Review the note and upload a corrected document to restore affected services.',
+          status: NotificationStatus.PENDING,
+          nextAttemptAt: now,
+          deliveryKey: `provider-doc-review:${reviewActivity.id}:user:${document.application.provider.userId}`,
+        }],
+        skipDuplicates: true,
+      });
 
       return tx.onboardingDocument.findUniqueOrThrow({ where: { id: documentId } });
     });
