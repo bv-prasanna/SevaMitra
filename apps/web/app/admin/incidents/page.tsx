@@ -136,7 +136,12 @@ export default function IncidentAdminPage() {
     const start = policyForm.businessHoursOnly ? policyForm.businessStart : "00:00";
     const end = policyForm.businessHoursOnly ? policyForm.businessEnd : "24:00";
     const toMinute = (value: string) => {
-      const [hours, minutes] = value.split(":").map(Number);
+      const [hourText, minuteText] = value.split(":");
+      const hours = Number(hourText);
+      const minutes = Number(minuteText);
+      if (!Number.isInteger(hours) || !Number.isInteger(minutes) ||
+          hours < 0 || hours > 24 || minutes < 0 || minutes > 59 ||
+          (hours === 24 && minutes !== 0)) return Number.NaN;
       return hours * 60 + minutes;
     };
     const targets = [
