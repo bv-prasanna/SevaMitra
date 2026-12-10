@@ -31,21 +31,7 @@ export class OfferingService {
       );
     }
     await this.serviceService.assertExistsOrThrow(dto.serviceId);
-    const service = await this.prisma.service.findUnique({
-      where: { id: dto.serviceId },
-      select: { categoryId: true },
-    });
-    const blockedDocument = await this.prisma.onboardingDocument.findFirst({
-      where: {
-        application: { is: { providerId: provider.id } },
-        status: { in: [OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REJECTED] },
-        OR: [{ categoryId: null }, { categoryId: service?.categoryId ?? '__missing_category__' }],
-      },
-      select: { id: true },
-    });
-    if (blockedDocument) {
-      throw new ConflictException('An expired or rejected compliance document prevents offering this service category');
-    }
+    await this.assertComplianceClear(provider.id, dto.serviceId);
     if (dto.variantId) {
       await this.variantService.assertBelongsToService(
         dto.serviceId,
@@ -101,6 +87,9 @@ export class OfferingService {
     }
     if (existing.complianceSuspendedAt && dto.isActive === true) {
       throw new ConflictException('This offering is suspended for compliance; submit and obtain approval for a valid renewal first');
+    }
+    if (dto.isActive === true) {
+      await this.assertComplianceClear(provider.id, dto.serviceId ?? existing.serviceId);
     }
     if (dto.variantId) {
       const effectiveServiceId = dto.serviceId ?? existing.serviceId;
@@ -170,6 +159,24 @@ export class OfferingService {
       throw new NotFoundException('Offering not found');
     }
     return offering;
+  }
+
+  private async assertComplianceClear(providerId: string, serviceId: string): Promise<void> {
+    const service = await this.prisma.service.findUnique({
+      where: { id: serviceId },
+      select: { categoryId: true },
+    });
+    const blockedDocument = await this.prisma.onboardingDocument.findFirst({
+      where: {
+        application: { is: { providerId } },
+        status: { in: [OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REJECTED] },
+        OR: [{ categoryId: null }, { categoryId: service?.categoryId ?? '__missing_category__' }],
+      },
+      select: { id: true },
+    });
+    if (blockedDocument) {
+      throw new ConflictException('An expired or rejected compliance document prevents activating this service category');
+    }
   }
 
   private async assertNoDuplicateOffering(
