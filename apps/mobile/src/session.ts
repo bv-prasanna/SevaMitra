@@ -140,7 +140,7 @@ export async function requestWithSessionOrQueue<T=unknown>(
   if(!retryable)throw error;
   const userId=await sessionUserId();
   if(!userId)throw error;
-  const normalizedBody=JSON.parse(JSON.stringify(body)) as unknown;
+  const normalizedBody=body===undefined?body:JSON.parse(JSON.stringify(body)) as unknown;
   const entry=await enqueueOfflineMutation({ownerUserId:userId,role,method,path,body:normalizedBody});
   return {queued:true,entry};
  }
