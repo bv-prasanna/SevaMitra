@@ -161,7 +161,7 @@ export class DocumentComplianceService {
         providerId,
         isActive: true,
         complianceSuspendedAt: null,
-        ...(categoryId ? { service: { categoryId } } : {}),
+        ...(categoryId ? { service: { is: { categoryId } } } : {}),
       },
       data: {
         isActive: false,
@@ -174,7 +174,7 @@ export class DocumentComplianceService {
   }
 
   private async restoreEligibleOfferings(
-    tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    tx: Prisma.TransactionClient,
     providerId: string,
   ): Promise<void> {
     const suspended = await tx.providerOffering.findMany({
@@ -184,7 +184,7 @@ export class DocumentComplianceService {
     for (const offering of suspended) {
       const remaining = await tx.onboardingDocument.findFirst({
         where: {
-          application: { providerId },
+          application: { is: { providerId } },
           status: { in: [OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REJECTED] },
           OR: [{ categoryId: null }, { categoryId: offering.service.categoryId }],
         },
