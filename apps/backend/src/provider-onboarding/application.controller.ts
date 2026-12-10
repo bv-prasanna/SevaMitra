@@ -1,6 +1,5 @@
-import { Body, Controller, Get, Post, UseGuards, GoneException, UploadedFile, UseInterceptors, ParseEnumPipe } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards, GoneException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { OnboardingDocumentType } from '@prisma/client';
 import { PrivateDocumentStorage, type UploadedDocument } from './private-document.storage';
 import {
   ApiBearerAuth,
