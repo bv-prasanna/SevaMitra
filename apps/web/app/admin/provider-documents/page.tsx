@@ -47,7 +47,7 @@ export default function ProviderDocumentReviewPage() {
         setMessage("Your account does not have provider onboarding review permission.");
         return false;
       }
-      const query = filter === "ALL" ? "" : "?status=" + encodeURIComponent(filter);
+      const query = "?status=" + encodeURIComponent(filter);
       const rows = await api.get<DocumentRow[]>("/provider-onboarding/applications/compliance-documents" + query);
       setItems(Array.isArray(rows) ? rows : []);
       return true;
@@ -127,7 +127,7 @@ export default function ProviderDocumentReviewPage() {
     {allowed && <div style={{ display: "flex", gap: 12, alignItems: "center", margin: "18px 0" }}>
       <label htmlFor="document-filter">Status</label>
       <select id="document-filter" value={filter} onChange={(event) => setFilter(event.target.value)}>
-        {["PENDING", "APPROVED", "REJECTED", "EXPIRED", "REPLACED", "ALL"].map((value) =>
+        {["PENDING", "APPROVED", "REJECTED", "EXPIRED", "REPLACED"].map((value) =>
           <option value={value} key={value}>{value}</option>)}
       </select>
       <span>{items.length} document(s)</span>
