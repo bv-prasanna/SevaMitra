@@ -1,0 +1,205 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { OnboardingDocumentStatus } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { ReviewDocumentDto } from './dto/review-document.dto';
+
+@Injectable()
+export class DocumentComplianceService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  listForReview(status?: OnboardingDocumentStatus) {
+    return this.prisma.onboardingDocument.findMany({
+      where: { status: status ?? OnboardingDocumentStatus.PENDING },
+      include: {
+        category: { select: { id: true, name: true } },
+        application: { include: { provider: { select: { id: true, fullName: true, businessName: true } } } },
+        replacesDocument: { select: { id: true, status: true, expiresAt: true } },
+      },
+      orderBy: [{ expiresAt: 'asc' }, { createdAt: 'asc' }],
+      take: 100,
+    });
+  }
+
+  async review(documentId: string, reviewerId: string, dto: ReviewDocumentDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const document = await tx.onboardingDocument.findUnique({
+        where: { id: documentId },
+        include: {
+          application: { select: { id: true, providerId: true } },
+          replacesDocument: true,
+        },
+      });
+      if (!document) throw new NotFoundException('Provider document not found');
+      if ([OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REPLACED].includes(document.status)) {
+        throw new ConflictException('Expired or replaced documents cannot be reviewed');
+      }
+      const now = new Date();
+      if (dto.decision === 'APPROVED' && document.expiresAt && document.expiresAt <= now) {
+        throw new ConflictException('An expired document cannot be approved; upload a renewal');
+      }
+      if (document.replacesDocumentId) {
+        const previous = document.replacesDocument;
+        if (
+          !previous ||
+          previous.applicationId !== document.applicationId ||
+          previous.type !== document.type ||
+          previous.categoryId !== document.categoryId ||
+          previous.status === OnboardingDocumentStatus.REPLACED
+        ) {
+          throw new ConflictException('Renewal must replace a document of the same type and service category');
+        }
+      }
+
+      const nextStatus = dto.decision === 'APPROVED'
+        ? OnboardingDocumentStatus.APPROVED
+        : OnboardingDocumentStatus.REJECTED;
+      const changed = await tx.onboardingDocument.updateMany({
+        where: {
+          id: documentId,
+          status: document.status,
+          ...(document.expiresAt ? { expiresAt: { gt: now } } : {}),
+        },
+        data: {
+          status: nextStatus,
+          reviewedAt: now,
+          reviewedById: reviewerId,
+          reviewNote: dto.reviewNote?.trim() || null,
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException('Document changed during review');
+
+      if (dto.decision === 'APPROVED' && document.replacesDocumentId) {
+        await tx.onboardingDocument.updateMany({
+          where: {
+            id: document.replacesDocumentId,
+            applicationId: document.applicationId,
+            type: document.type,
+            categoryId: document.categoryId,
+            status: { not: OnboardingDocumentStatus.REPLACED },
+          },
+          data: { status: OnboardingDocumentStatus.REPLACED },
+        });
+      }
+
+      if (dto.decision === 'REJECTED') {
+        await this.suspendApplicableOfferings(
+          tx,
+          document.application.providerId,
+          document.categoryId,
+          now,
+          'Compliance document rejected',
+        );
+      } else {
+        await this.restoreEligibleOfferings(tx, document.application.providerId);
+      }
+
+      return tx.onboardingDocument.findUniqueOrThrow({ where: { id: documentId } });
+    });
+  }
+
+  async processExpiredDocuments(now = new Date()): Promise<{
+    examined: number;
+    expired: number;
+    suspendedOfferings: number;
+    skipped: number;
+  }> {
+    const due = await this.prisma.onboardingDocument.findMany({
+      where: {
+        expiresAt: { lte: now },
+        status: { in: [OnboardingDocumentStatus.PENDING, OnboardingDocumentStatus.APPROVED] },
+      },
+      select: {
+        id: true,
+        application: { select: { providerId: true } },
+        categoryId: true,
+        type: true,
+      },
+      orderBy: { expiresAt: 'asc' },
+      take: 100,
+    });
+    let expired = 0;
+    let suspendedOfferings = 0;
+    let skipped = 0;
+    for (const document of due) {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const changed = await tx.onboardingDocument.updateMany({
+          where: {
+            id: document.id,
+            expiresAt: { lte: now },
+            status: { in: [OnboardingDocumentStatus.PENDING, OnboardingDocumentStatus.APPROVED] },
+          },
+          data: { status: OnboardingDocumentStatus.EXPIRED },
+        });
+        if (changed.count !== 1) return null;
+        const count = await this.suspendApplicableOfferings(
+          tx,
+          document.application.providerId,
+          document.categoryId,
+          now,
+          'Compliance document expired: ' + document.type,
+        );
+        return count;
+      });
+      if (result === null) skipped++;
+      else {
+        expired++;
+        suspendedOfferings += result;
+      }
+    }
+    return { examined: due.length, expired, suspendedOfferings, skipped };
+  }
+
+  private async suspendApplicableOfferings(
+    tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    providerId: string,
+    categoryId: string | null,
+    now: Date,
+    reason: string,
+  ): Promise<number> {
+    const result = await tx.providerOffering.updateMany({
+      where: {
+        providerId,
+        isActive: true,
+        complianceSuspendedAt: null,
+        ...(categoryId ? { service: { categoryId } } : {}),
+      },
+      data: {
+        isActive: false,
+        complianceSuspendedAt: now,
+        complianceSuspensionReason: reason,
+        complianceWasActive: true,
+      },
+    });
+    return result.count;
+  }
+
+  private async restoreEligibleOfferings(
+    tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    providerId: string,
+  ): Promise<void> {
+    const suspended = await tx.providerOffering.findMany({
+      where: { providerId, complianceSuspendedAt: { not: null } },
+      select: { id: true, complianceWasActive: true, service: { select: { categoryId: true } } },
+    });
+    for (const offering of suspended) {
+      const remaining = await tx.onboardingDocument.findFirst({
+        where: {
+          application: { providerId },
+          status: { in: [OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REJECTED] },
+          OR: [{ categoryId: null }, { categoryId: offering.service.categoryId }],
+        },
+        select: { id: true },
+      });
+      if (remaining) continue;
+      await tx.providerOffering.updateMany({
+        where: { id: offering.id, complianceSuspendedAt: { not: null } },
+        data: {
+          isActive: offering.complianceWasActive,
+          complianceSuspendedAt: null,
+          complianceSuspensionReason: null,
+          complianceWasActive: false,
+        },
+      });
+    }
+  }
+}
