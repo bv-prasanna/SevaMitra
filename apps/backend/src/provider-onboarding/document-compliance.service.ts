@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { OnboardingDocumentStatus } from '@prisma/client';
+import { OnboardingDocumentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReviewDocumentDto } from './dto/review-document.dto';
 
@@ -150,7 +150,7 @@ export class DocumentComplianceService {
   }
 
   private async suspendApplicableOfferings(
-    tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
+    tx: Prisma.TransactionClient,
     providerId: string,
     categoryId: string | null,
     now: Date,
