@@ -21,7 +21,7 @@ export class DocumentComplianceCronController {
 
   @Post('process-expired')
   @HttpCode(200)
-  processExpired(
+  async processExpired(
     @Headers('x-sevamitra-cron-timestamp') timestamp?: string,
     @Headers('x-sevamitra-cron-signature') signature?: string,
   ) {
@@ -32,6 +32,10 @@ export class DocumentComplianceCronController {
     if (!validProviderDocumentCronSignature(secret, timestamp, signature)) {
       throw new UnauthorizedException('Invalid provider document scheduler authorization');
     }
-    return this.compliance.processExpiredDocuments();
+    const [expiry, reminders] = await Promise.all([
+      this.compliance.processExpiredDocuments(),
+      this.compliance.processExpiringDocumentReminders(),
+    ]);
+    return { ...expiry, ...reminders };
   }
 }
