@@ -176,7 +176,7 @@ describe('DocumentComplianceService', () => {
       id: 'new-doc', applicationId: 'app-1', status: OnboardingDocumentStatus.PENDING,
       type: 'LICENSE', categoryId: 'cat-a', expiresAt: new Date('2027-12-31T00:00:00.000Z'),
       replacesDocumentId: 'old-doc',
-      application: { id: 'app-1', providerId: 'provider-1' },
+      application: { id: 'app-1', providerId: 'provider-1', provider: { userId: 'user-1' } },
       replacesDocument: {
         id: 'old-doc', applicationId: 'app-1', type: 'LICENSE',
         categoryId: 'cat-a', status: OnboardingDocumentStatus.EXPIRED,
@@ -201,7 +201,7 @@ describe('DocumentComplianceService', () => {
       id: 'new-doc', applicationId: 'app-1', status: OnboardingDocumentStatus.PENDING,
       type: 'LICENSE', categoryId: 'cat-a', expiresAt: new Date('2027-12-31T00:00:00.000Z'),
       replacesDocumentId: 'old-doc',
-      application: { id: 'app-1', providerId: 'provider-1' },
+      application: { id: 'app-1', providerId: 'provider-1', provider: { userId: 'user-1' } },
       replacesDocument: {
         id: 'old-doc', applicationId: 'app-1', type: 'LICENSE',
         categoryId: 'cat-a', status: OnboardingDocumentStatus.EXPIRED,
