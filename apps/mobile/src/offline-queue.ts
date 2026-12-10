@@ -72,8 +72,9 @@ function isEntry(value: unknown): value is OfflineMutation {
     (item.method === 'PATCH' || item.method === 'PUT') &&
     typeof item.path === 'string' && !!item.body && typeof item.body === 'object' && !Array.isArray(item.body) &&
     isUuid(item.idempotencyKey) && typeof item.createdAt === 'number' &&
-    typeof item.updatedAt === 'number' && typeof item.attempts === 'number' &&
-    typeof item.nextAttemptAt === 'number' &&
+    Number.isFinite(item.createdAt) && Number.isFinite(item.updatedAt) &&
+    Number.isSafeInteger(item.attempts) && item.attempts >= 0 &&
+    Number.isFinite(item.nextAttemptAt) &&
     ['PENDING', 'RETRY', 'SYNCING', 'CONFLICT', 'BLOCKED', 'ATTENTION'].includes(item.status ?? '');
 }
 
@@ -157,6 +158,12 @@ export async function enqueueOfflineMutation(input: {
   }
   return serialized(async () => {
     const existing = await readAllUnsafe();
+    if (input.dependsOn) {
+      const dependency = await readEntry(input.dependsOn);
+      if (!dependency || dependency.ownerUserId !== input.ownerUserId || dependency.role !== input.role) {
+        throw new Error('Offline dependency must belong to the same account and workspace.');
+      }
+    }
     if (existing.length >= MAX_ENTRIES) {
       throw new Error('Your secure offline queue is full. Sync or discard pending changes first.');
     }
@@ -200,6 +207,14 @@ export async function removeOfflineMutation(id: string, ownerUserId: string, rol
   await serialized(async () => {
     const entry = await readEntry(id);
     if (entry && entry.ownerUserId === ownerUserId && entry.role === role) {
+      const all = await readAllUnsafe();
+      for (const dependent of all.filter((item) => item.dependsOn === id)) {
+        dependent.status = 'CONFLICT';
+        dependent.nextAttemptAt = 0;
+        dependent.updatedAt = Date.now();
+        dependent.lastError = 'A prerequisite offline change was discarded. Review this change before retrying.';
+        await saveEntryUnsafe(dependent);
+      }
       await removeUnsafe(id);
     }
   });
@@ -268,7 +283,8 @@ export async function syncOfflineQueue(
     });
     try {
       await send(entry);
-      await removeOfflineMutation(entry.id, ownerUserId, role);
+      await serialized(() => removeUnsafe(entry.id));
+      allIds.delete(entry.id);
       result.sent++;
     } catch (error) {
       const status = classifyOfflineQueueError(error);
