@@ -64,3 +64,16 @@ export function classifyOfflineQueueError(error: unknown): OfflineQueueStatus {
 export function orderOfflineQueue<T extends { createdAt: number; id: string }>(items: T[]): T[] {
   return [...items].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }
+
+export function isOfflineRoleAllowed(role: OfflineRole, path: string): boolean {
+  const normalized = path.split('?')[0] ?? '';
+  if (normalized === '/customers/me') return role === 'customer';
+  if (normalized === '/agents/me') return role === 'agent';
+  if (
+    normalized === '/providers/me' ||
+    normalized === '/serviceability/coverage/me' ||
+    normalized.startsWith('/provider-offerings/me/') ||
+    normalized.startsWith('/availability/working-hours/me/')
+  ) return role === 'provider';
+  return false;
+}
