@@ -73,7 +73,7 @@ function isEntry(value: unknown): value is OfflineMutation {
     typeof item.path === 'string' && !!item.body && typeof item.body === 'object' && !Array.isArray(item.body) &&
     isUuid(item.idempotencyKey) && typeof item.createdAt === 'number' &&
     Number.isFinite(item.createdAt) && Number.isFinite(item.updatedAt) &&
-    Number.isSafeInteger(item.attempts) && item.attempts >= 0 &&
+    typeof item.attempts === 'number' && Number.isSafeInteger(item.attempts) && item.attempts >= 0 &&
     Number.isFinite(item.nextAttemptAt) &&
     (!item.dependsOn || isUuid(item.dependsOn)) &&
     ['PENDING', 'RETRY', 'SYNCING', 'CONFLICT', 'BLOCKED', 'ATTENTION'].includes(item.status ?? '');
@@ -170,13 +170,14 @@ export async function enqueueOfflineMutation(input: {
     }
     const now = Date.now();
     const id = newBookingRequestId();
+    const safeBody = input.body as Record<string, string | number | boolean | null>;
     const entry: OfflineMutation = {
       id,
       ownerUserId: input.ownerUserId,
       role: input.role,
       method: input.method as OfflineMethod,
       path: input.path,
-      body: input.body,
+      body: safeBody,
       idempotencyKey: id,
       createdAt: now,
       updatedAt: now,
