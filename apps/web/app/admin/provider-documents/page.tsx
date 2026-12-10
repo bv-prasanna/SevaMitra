@@ -29,11 +29,13 @@ export default function ProviderDocumentReviewPage() {
   const [allowed, setAllowed] = useState(false);
   const [filter, setFilter] = useState("PENDING");
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState("Loading compliance documents…");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
     setMessage("");
     try {
       const workspace = await api.get<WorkspaceAccess>("/auth/workspaces");
@@ -56,6 +58,8 @@ export default function ProviderDocumentReviewPage() {
       setAllowed(false);
       setMessage(error instanceof Error ? error.message : "Unable to load compliance documents.");
       return false;
+    } finally {
+      setLoading(false);
     }
   }, [filter]);
 
@@ -119,9 +123,10 @@ export default function ProviderDocumentReviewPage() {
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Link href="/admin" className="primary">Admin home</Link>
-        <button type="button" disabled={!!busy} onClick={() => void load()}>Refresh queue</button>
+        <button type="button" disabled={loading || !!busy} onClick={() => void load()}>Refresh queue</button>
       </div>
     </div>
+    {loading && <p role="status">Loading compliance documents…</p>}
     {message && <Feedback kind="error">{message}</Feedback>}
     {notice && <Feedback kind="success">{notice}</Feedback>}
     {allowed && <div style={{ display: "flex", gap: 12, alignItems: "center", margin: "18px 0" }}>
