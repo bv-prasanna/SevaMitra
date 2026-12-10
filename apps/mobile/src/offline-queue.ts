@@ -3,6 +3,7 @@ import { newBookingRequestId } from './booking-pending';
 import {
   classifyOfflineQueueError,
   isQueueableOfflineMutation,
+  isOfflineRoleAllowed,
   orderOfflineQueue,
   retryDelayMs,
   type OfflineMethod,
@@ -69,7 +70,7 @@ function isEntry(value: unknown): value is OfflineMutation {
   return isUuid(item.id) && typeof item.ownerUserId === 'string' && item.ownerUserId.length > 0 &&
     ['customer', 'provider', 'agent'].includes(item.role ?? '') &&
     (item.method === 'PATCH' || item.method === 'PUT') &&
-    typeof item.path === 'string' && !!item.body && typeof item.body === 'object' &&
+    typeof item.path === 'string' && !!item.body && typeof item.body === 'object' && !Array.isArray(item.body) &&
     isUuid(item.idempotencyKey) && typeof item.createdAt === 'number' &&
     typeof item.updatedAt === 'number' && typeof item.attempts === 'number' &&
     typeof item.nextAttemptAt === 'number' &&
@@ -151,7 +152,7 @@ export async function enqueueOfflineMutation(input: {
   dependsOn?: string;
 }): Promise<OfflineMutation> {
   if (!input.ownerUserId) throw new Error('Authenticated user is required to save an offline change.');
-  if (!isQueueableOfflineMutation(input.method, input.path, input.body)) {
+  if (!isQueueableOfflineMutation(input.method, input.path, input.body) || !isOfflineRoleAllowed(input.role, input.path)) {
     throw new Error('This action cannot be queued safely. Connect to the internet and try again.');
   }
   return serialized(async () => {
