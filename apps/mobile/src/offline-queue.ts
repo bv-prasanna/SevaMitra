@@ -75,6 +75,7 @@ function isEntry(value: unknown): value is OfflineMutation {
     Number.isFinite(item.createdAt) && Number.isFinite(item.updatedAt) &&
     Number.isSafeInteger(item.attempts) && item.attempts >= 0 &&
     Number.isFinite(item.nextAttemptAt) &&
+    (!item.dependsOn || isUuid(item.dependsOn)) &&
     ['PENDING', 'RETRY', 'SYNCING', 'CONFLICT', 'BLOCKED', 'ATTENTION'].includes(item.status ?? '');
 }
 
