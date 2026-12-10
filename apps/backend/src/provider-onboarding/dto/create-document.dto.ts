@@ -6,6 +6,8 @@ import {
   IsString,
   IsUrl,
   MaxLength,
+  IsDateString,
+  IsUUID,
 } from 'class-validator';
 
 export class CreateDocumentDto {
@@ -29,4 +31,19 @@ export class CreateDocumentDto {
   @IsString()
   @MaxLength(200)
   label?: string;
+
+  @ApiProperty({ required: false, description: 'Optional expiry date for a regulated/compliance document' })
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
+
+  @ApiProperty({ required: false, description: 'Optional service category; omitted means provider-wide compliance scope' })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string;
+
+  @ApiProperty({ required: false, description: 'Document being renewed/replaced' })
+  @IsOptional()
+  @IsUUID()
+  replacesDocumentId?: string;
 }
