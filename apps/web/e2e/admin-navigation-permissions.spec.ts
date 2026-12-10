@@ -132,5 +132,5 @@ test('provider onboarding reviewer can access compliance document review and no 
   await page.goto('/admin/provider-documents/');
   await expect(page.getByRole('heading',{name:/Document review queue/})).toBeVisible();
   await expect(page.getByText('Test Services')).toBeVisible();
-  await expect(page.getByText('Electrical',{exact:true})).toBeVisible();
+  await expect(page.getByText(/Scope: Electrical/)).toBeVisible();
 });
