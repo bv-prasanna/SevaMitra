@@ -92,6 +92,24 @@ describe('DocumentComplianceService', () => {
       .rejects.toThrow(ConflictException);
   });
 
+  it('allows a reviewer to reject an already-due pending document while expiry processing is catching up', async () => {
+    prisma.onboardingDocument.findUnique.mockResolvedValue({
+      id: 'doc-due', applicationId: 'app-1', status: OnboardingDocumentStatus.PENDING,
+      type: 'LICENSE', categoryId: 'cat-a', expiresAt: new Date('2026-01-01T00:00:00.000Z'),
+      replacesDocumentId: null,
+      application: { id: 'app-1', providerId: 'provider-1', provider: { userId: 'user-1' } },
+      replacesDocument: null,
+    });
+    await expect(service.review('doc-due', 'reviewer-1', {
+      decision: 'REJECTED', reviewNote: 'Credential could not be verified',
+    })).resolves.toEqual({ id: 'new-doc', status: OnboardingDocumentStatus.APPROVED });
+    expect(prisma.onboardingDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'doc-due', status: OnboardingDocumentStatus.PENDING },
+      data: expect.objectContaining({ status: OnboardingDocumentStatus.REJECTED }),
+    }));
+    expect(prisma.notification.createMany).toHaveBeenCalled();
+  });
+
   it('returns not found for an unknown document', async () => {
     prisma.onboardingDocument.findUnique.mockResolvedValue(null);
     await expect(service.review('missing', 'reviewer-1', { decision: 'APPROVED' }))
