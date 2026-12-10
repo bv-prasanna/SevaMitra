@@ -10,15 +10,17 @@ describe('private provider document expiry cron authorization', () => {
   const sign = (stamp: string) =>
     createHmac('sha256', secret).update(PROVIDER_DOCUMENT_CRON_MESSAGE + stamp).digest('hex');
   let run: jest.Mock;
+  let reminders: jest.Mock;
   let config: { get: jest.Mock };
   let controller: DocumentComplianceCronController;
 
   beforeEach(() => {
     run = jest.fn().mockResolvedValue({ examined: 0, expired: 0, suspendedOfferings: 0, skipped: 0 });
+    reminders = jest.fn().mockResolvedValue({ examined: 0, reminders30: 0, reminders7: 0, skipped: 0 });
     config = { get: jest.fn().mockReturnValue(secret) };
     controller = new DocumentComplianceCronController(
       config as unknown as ConfigService,
-      { processExpiredDocuments: run } as unknown as DocumentComplianceService,
+      { processExpiredDocuments: run, processExpiringDocumentReminders: reminders } as unknown as DocumentComplianceService,
     );
   });
 
@@ -26,14 +28,17 @@ describe('private provider document expiry cron authorization', () => {
     const stamp = Date.now().toString();
     await expect(controller.processExpired(stamp, sign(stamp))).resolves.toEqual({
       examined: 0, expired: 0, suspendedOfferings: 0, skipped: 0,
+      reminders30: 0, reminders7: 0,
     });
     expect(run).toHaveBeenCalledTimes(1);
+    expect(reminders).toHaveBeenCalledTimes(1);
   });
 
   it('rejects forged credentials without processing work', () => {
     const stamp = Date.now().toString();
     expect(() => controller.processExpired(stamp, 'a'.repeat(64))).toThrow(UnauthorizedException);
     expect(run).not.toHaveBeenCalled();
+    expect(reminders).not.toHaveBeenCalled();
   });
 
   it('rejects stale timestamps and malformed signatures', () => {
