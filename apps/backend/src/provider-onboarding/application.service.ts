@@ -121,6 +121,9 @@ export class ApplicationService {
       if (!previous) throw new ConflictException('Renewal must reference your existing document of the same type and category');
     }
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+    if (expiresAt && expiresAt <= new Date()) {
+      throw new ConflictException('Document expiry date must be in the future');
+    }
     if (expiresAt && !Number.isFinite(expiresAt.getTime())) {
       throw new ConflictException('Document expiry date is invalid');
     }
