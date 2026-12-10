@@ -82,6 +82,11 @@ model User {
   reportedIncidents IncidentCase[] @relation("IncidentReporter")
   assignedIncidents IncidentCase[] @relation("IncidentAssignee")
   incidentActions IncidentCaseActivity[] @relation("IncidentActor")
+  createdIncidentSlaPolicies IncidentSlaPolicy[] @relation("IncidentSlaPolicyCreator")
+  approvedIncidentSlaPolicies IncidentSlaPolicy[] @relation("IncidentSlaPolicyApprover")
+  createdIncidentSlaHolidays IncidentSlaHoliday[] @relation("IncidentSlaHolidayCreator")
+  reviewedOnboardingDocuments OnboardingDocument[] @relation("OnboardingDocumentReviewer")
+  onboardingDocumentActions OnboardingDocumentActivity[] @relation("OnboardingDocumentActivityActor")
 
   @@map("users")
   @@schema("auth")
@@ -559,6 +564,16 @@ enum OnboardingDocumentType {
   @@schema("marketplace")
 }
 
+enum OnboardingDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  REPLACED
+
+  @@schema("marketplace")
+}
+
 /// One application per ProviderProfile (rejection allows resubmission by
 /// resetting this same row — see docs/modules/PROVIDER_ONBOARDING_IMPLEMENTATION.md
 /// §4 — rather than accumulating a new row per attempt).
@@ -586,10 +601,27 @@ model OnboardingApplication {
   @@schema("marketplace")
 }
 
-/// A document is a URL reference only — no Media/Document module (S3)
-/// exists yet (that's Phase 1b). fileUrl is trusted as given by the
-/// caller today; see docs/modules/PROVIDER_ONBOARDING_IMPLEMENTATION.md
-/// §1 for what changes once real upload infrastructure exists.
+/// Private provider evidence stored in the configured R2 bucket. fileUrl
+/// contains an internal r2:// storage key, never a public URL. Compliance
+/// metadata and lifecycle history are kept alongside the evidence record.
+model OnboardingDocumentActivity {
+  id String @id @default(uuid())
+  documentId String @map("document_id")
+  document OnboardingDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  action String
+  fromStatus OnboardingDocumentStatus? @map("from_status")
+  toStatus OnboardingDocumentStatus @map("to_status")
+  actorId String? @map("actor_id")
+  actor User? @relation("OnboardingDocumentActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  note String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([documentId, createdAt])
+  @@index([actorId])
+  @@map("onboarding_document_activities")
+  @@schema("marketplace")
+}
+
 model OnboardingDocument {
   id            String                @id @default(uuid())
   applicationId String                @map("application_id")
@@ -598,10 +630,26 @@ model OnboardingDocument {
   type    OnboardingDocumentType
   fileUrl String                 @map("file_url")
   label   String?
+  categoryId String?             @map("category_id")
+  category   ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  expiresAt DateTime?             @map("expires_at")
+  reminder30SentAt DateTime? @map("reminder_30_sent_at")
+  reminder7SentAt DateTime? @map("reminder_7_sent_at")
+  status OnboardingDocumentStatus @default(PENDING)
+  reviewedAt DateTime?            @map("reviewed_at")
+  reviewedById String?            @map("reviewed_by_id")
+  reviewer User?                  @relation("OnboardingDocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewNote String?              @map("review_note")
+  replacesDocumentId String?      @map("replaces_document_id")
+  replacesDocument OnboardingDocument? @relation("OnboardingDocumentRenewal", fields: [replacesDocumentId], references: [id], onDelete: SetNull)
+  renewedBy OnboardingDocument[]  @relation("OnboardingDocumentRenewal")
+  activities OnboardingDocumentActivity[]
 
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([applicationId])
+  @@index([status, expiresAt])
+  @@index([categoryId])
   @@map("onboarding_documents")
   @@schema("marketplace")
 }
@@ -631,6 +679,7 @@ model ServiceCategory {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   services          Service[]
+  onboardingDocuments OnboardingDocument[]
   commissionRules   CommissionRule[]
   settlementConfigs SettlementConfig[]
   refundPolicies    RefundPolicy[]
@@ -747,6 +796,9 @@ model ProviderOffering {
   currency      String       @default("INR")
   notes         String?
   isActive      Boolean      @default(true) @map("is_active")
+  complianceSuspendedAt DateTime? @map("compliance_suspended_at")
+  complianceSuspensionReason String? @map("compliance_suspension_reason")
+  complianceWasActive Boolean @default(false) @map("compliance_was_active")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1889,8 +1941,12 @@ model IncidentCase {
   severity IncidentSeverity @default(P2)
   status IncidentStatus @default(OPEN)
   level Int @default(1)
+  slaPolicyId String? @map("sla_policy_id")
+  slaPolicy IncidentSlaPolicy? @relation(fields:[slaPolicyId],references:[id],onDelete:SetNull)
   acknowledgeDueAt DateTime? @map("acknowledge_due_at")
+  acknowledgedAt DateTime? @map("acknowledged_at")
   resolveDueAt DateTime? @map("resolve_due_at")
+  nextEscalationAt DateTime? @map("next_escalation_at")
   closedAt DateTime? @map("closed_at")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1898,6 +1954,7 @@ model IncidentCase {
   @@index([status,createdAt])
   @@index([reporterId,createdAt])
   @@index([assignedToId,status])
+  @@index([nextEscalationAt,status])
   @@map("incident_cases")
   @@schema("ops")
 }
@@ -1905,13 +1962,54 @@ model IncidentCaseActivity {
   id String @id @default(uuid())
   incidentId String @map("incident_id")
   incident IncidentCase @relation(fields:[incidentId],references:[id],onDelete:Restrict)
-  actorId String @map("actor_id")
-  actor User @relation("IncidentActor",fields:[actorId],references:[id],onDelete:Restrict)
+  actorId String? @map("actor_id")
+  actor User? @relation("IncidentActor",fields:[actorId],references:[id],onDelete:Restrict)
   action String
   note String?
   createdAt DateTime @default(now()) @map("created_at")
   @@index([incidentId,createdAt])
   @@map("incident_case_activity")
+  @@schema("ops")
+}
+model IncidentSlaPolicy {
+  id String @id @default(uuid())
+  name String
+  severity IncidentSeverity
+  category String?
+  acknowledgeMinutes Int @map("acknowledge_minutes")
+  level1Minutes Int @map("level_1_minutes")
+  level2Minutes Int @map("level_2_minutes")
+  level3Minutes Int @map("level_3_minutes")
+  businessHoursOnly Boolean @default(true) @map("business_hours_only")
+  businessStartMinute Int @map("business_start_minute")
+  businessEndMinute Int @map("business_end_minute")
+  workingDays Int[] @map("working_days")
+  timezone String
+  enabled Boolean @default(false)
+  approvedById String? @map("approved_by_id")
+  approvedBy User? @relation("IncidentSlaPolicyApprover",fields:[approvedById],references:[id],onDelete:SetNull)
+  approvedAt DateTime? @map("approved_at")
+  createdById String @map("created_by_id")
+  createdBy User @relation("IncidentSlaPolicyCreator",fields:[createdById],references:[id],onDelete:Restrict)
+  updatedById String @map("updated_by_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  incidents IncidentCase[]
+  @@index([severity,category,enabled,approvedAt])
+  @@map("incident_sla_policies")
+  @@schema("ops")
+}
+model IncidentSlaHoliday {
+  id String @id @default(uuid())
+  date DateTime @db.Date
+  label String
+  isActive Boolean @default(true) @map("is_active")
+  createdById String @map("created_by_id")
+  createdBy User @relation("IncidentSlaHolidayCreator",fields:[createdById],references:[id],onDelete:Restrict)
+  createdAt DateTime @default(now()) @map("created_at")
+  @@unique([date])
+  @@index([isActive,date])
+  @@map("incident_sla_holidays")
   @@schema("ops")
 }
 

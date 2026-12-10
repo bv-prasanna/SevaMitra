@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { OnboardingChannel, OnboardingStatus, ProviderStatus, VerificationStatus } from '@prisma/client';
+import { OnboardingChannel, OnboardingDocumentType, OnboardingStatus, ProviderStatus, VerificationStatus } from '@prisma/client';
 import { ApplicationService } from './application.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ProviderService } from '../provider/provider.service';
@@ -131,6 +131,25 @@ describe('ApplicationService', () => {
           reviewNote: null,
           reviewedBy: null,
           reviewedAt: null,
+        }),
+      });
+    });
+  });
+
+  describe('addOwnDocument', () => {
+    it('treats a date-only expiry as the end of that date in India', async () => {
+      prisma.onboardingApplication.findUnique.mockResolvedValue({
+        id: 'app-1', documents: [],
+      });
+      await service.addOwnDocument('user-1', {
+        type: OnboardingDocumentType.LICENSE,
+        fileUrl: 'r2://private/onboarding/app-1/license.pdf',
+        expiresAt: '2027-12-31',
+      });
+      expect(prisma.onboardingDocument.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          applicationId: 'app-1',
+          expiresAt: new Date('2027-12-31T18:29:59.999Z'),
         }),
       });
     });

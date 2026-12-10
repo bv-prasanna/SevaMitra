@@ -1,6 +1,6 @@
 # Launch hardening — implementation evidence and remaining work
 
-Updated: 2026-11-25. Payment recovery PR #41 is merged; this branch contains additional refund/payout hardening pending review. This document is a risk register, **not** release approval.
+Updated: 2026-12-11. Payment recovery PR #41 and refund/payout hardening PR #42 are merged. Draft PR #43 adds incident SLA automation and provider document compliance lifecycle; its CI and staging UAT remain pending. This document is a risk register, **not** release approval.
 
 ## Verified implementation changes in this branch
 
@@ -11,7 +11,7 @@ Updated: 2026-11-25. Payment recovery PR #41 is merged; this branch contains add
 | Agent referral abuse | Reject a same-user referral | Duplicate-account heuristics, risk scores, human review, false-positive appeals and incentive hold needed |
 | Payment amount and gateway recovery | Booking-scoped PostgreSQL advisory lock and serializable reservation; immutable tax-inclusive quote snapshot; signed Razorpay webhook inbox with unique event IDs; one idempotent capture transition; signed five-minute order/webhook reconciliation worker | PR #41 merged; still requires deployed worker/secrets, actual Razorpay sandbox receipts, concurrent/race E2E, multiple-capture manual resolution and finance sign-off |
 | Duplicate gateway IDs | Database unique indexes on gateway order and payment reference | Verify gateway refunds, retries and webhooks, reconcile orphaned gateway orders |
-| Reliable notifications | DB-first outbox rows, retry leases, exponential backoff, bounded retries, dead-letter state, authorized `POST /v1/notifications/retry-due` | Scheduler must call endpoint with authorized token at least every minute, test delivery in production-like connectivity, add transactional event producers from booking/payment |
+| Reliable notifications | DB-first outbox rows, retry leases, exponential backoff, bounded retries, dead-letter state; five-minute signed Cloudflare worker calls retry, incident SLA and provider-document expiry endpoints | Provision worker/secrets and test delivery in production-like connectivity; booking/payment transaction producers and dead-letter alerting remain pending |
 | Audit integrity | Database trigger rejects application-level UPDATE/DELETE of `ops.audit_log` | Export to independent tamper-evident storage, guard DB administrative credentials, synchronize transactionally for financial/permission changes |
 
 **Architecture reality check:** `develop` is a NestJS/Prisma PostgreSQL backend with Next.js web, Expo React Native mobile and modular APIs. Do **not** describe Go/gRPC microservices, Kafka/Debezium, PostGIS-native matching, escrow, offline-first queues or complete masking/tracking as deployed without separate evidence. Repository documentation is often aspirational and does not prove running infrastructure.
@@ -26,8 +26,8 @@ Updated: 2026-11-25. Payment recovery PR #41 is merged; this branch contains add
 | Provider/agent/customer offline queue and conflict handling | P0 for rural offline launch | Persist secure encrypted local drafts; retry idempotent non-financial mutations only; never silently replay an unconfirmed payment charge; reconcile after reconnect; device-level E2E |
 | Business event outbox | P0 | Booking/payment transaction inserts event atomically, notifications are eventually delivered and deduplicated by event key |
 | Product availability, booking state machine beyond REQUESTED/ACCEPTED/COMPLETED | P0 | Implement required EN_ROUTE/STARTED/CONFIRMED/DISPUTED, terminal states and server-side authorized transitions and audits |
-| SLA-based incidents/disputes | P0 | Case model, deadlines, escalation queue, notifications, operator ownership, breach and audit reporting |
-| Re-verification and document expiry | P0 | Category-specific expiry tracking and automated reminders/suspension without deleting financial history |
+| SLA-based incidents/disputes | P0 | Draft PR #43 implements approval-gated business-calendar policies, acknowledgement/L1/L2/L3 scheduling, audit and outbox notifications. CI and operations UAT still required; no SLA targets are assumed or enabled by default |
+| Re-verification and document expiry | P0 | Draft PR #43 implements expiry dates, provider-wide/category scope, reviewer decisions, renewal replacement, immutable activity history, outbox notices and category-level holds. CI/UAT and business-approved document-to-category matrix remain required |
 | Privacy, financial retention, dispute evidence deletion/anonymization | P0 legal | Approved documented schedule, deletion requests, retention exceptions, access controls, tests |
 | Feature flags and operational console | P1 (P0 emergency override) | Partial: server-side pilot/maintenance flags, dedicated view/manage permissions, admin API and read-only UI are implemented. Pending: two-person approval, staged rollout, immutable flag history/expiry, audited rollback and operational integration |
 | Provider liability/insurance | P0 legal for high-risk services | Terms, exclusions, approved coverage requirement and claims escalation agreed by counsel/insurer |
@@ -56,7 +56,7 @@ Updated: 2026-11-25. Payment recovery PR #41 is merged; this branch contains add
 
 ## Why this is incremental
 
-No percentage-complete claim is made without reproducible tests and runtime evidence. The hardening PR addresses concrete correctness gaps but does not replace complete implementation of the BRD, the mobile offline backlog, QA/UAT, legal review or a deployment readiness gate.
+No percentage-complete claim is made without reproducible tests and runtime evidence. PR #43 is still a draft pending CI and UAT. These hardening slices do not replace the mobile offline backlog, privacy/legal review, fraud/appeals controls, financial launch gates or deployment readiness sign-off.
 
 ## New pilot controls (partial implementation)
 
@@ -64,7 +64,7 @@ The backend reads `bookings.enabled`, `pilot.enabled`, `service.<UUID>.enabled` 
 
 The mobile customer marketplace now securely saves a booking-request UUID prior to submitting and presents a manual retry of the same draft. This is not a full offline-first sync engine: provider/agent queues, conflict resolution, queued receipts, account-switch isolation and background sync remain pending.
 
-**Notification worker URL:** `/api/v1/notifications/retry-due`, guarded by `notification.send`. Operations must provision the trigger and monitor retries; a missing scheduler means failed deliveries will not be retried automatically.
+**Notification worker URL:** `/api/v1/internal/notifications/retry-due`, guarded by the signed `NOTIFICATION_CRON_SECRET` worker. The same five-minute worker now calls incident SLA and provider-document expiry jobs. Operations must provision the Worker/secrets and monitor retries; a missing scheduler means failed deliveries and scheduled compliance processing will not run automatically.
 
 ## 2026-10-10 near-zero-cost staging follow-up (PR #7)
 - Portable Cloud Run API + Neon/Postgres + Cloudflare Pages/R2 + Expo preview steps are documented in `docs/LOW_COST_PILOT_RELEASE.md`; no cloud account was provisioned or deployed by this code change.

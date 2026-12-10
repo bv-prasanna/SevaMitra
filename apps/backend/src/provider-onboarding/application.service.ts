@@ -105,12 +105,42 @@ export class ApplicationService {
     dto: CreateDocumentDto,
   ): Promise<OnboardingDocument> {
     const application = await this.findOwn(userId);
+    if (dto.categoryId) {
+      const category = await this.prisma.serviceCategory.findUnique({ where: { id: dto.categoryId }, select: { id: true } });
+      if (!category) throw new NotFoundException('Service category not found');
+    }
+    if (dto.replacesDocumentId) {
+      const previous = await this.prisma.onboardingDocument.findFirst({
+        where: {
+          id: dto.replacesDocumentId,
+          applicationId: application.id,
+          type: dto.type,
+          categoryId: dto.categoryId ?? null,
+        },
+      });
+      if (!previous) throw new ConflictException('Renewal must reference your existing document of the same type and category');
+    }
+    const expiresAt = dto.expiresAt
+      ? /^\d{4}-\d{2}-\d{2}$/.test(dto.expiresAt)
+        // Date-only credentials expire at the end of that calendar day in India.
+        ? new Date(dto.expiresAt + 'T18:29:59.999Z')
+        : new Date(dto.expiresAt)
+      : null;
+    if (expiresAt && expiresAt <= new Date()) {
+      throw new ConflictException('Document expiry date must be in the future');
+    }
+    if (expiresAt && !Number.isFinite(expiresAt.getTime())) {
+      throw new ConflictException('Document expiry date is invalid');
+    }
     return this.prisma.onboardingDocument.create({
       data: {
         applicationId: application.id,
         type: dto.type,
         fileUrl: dto.fileUrl,
         label: dto.label,
+        categoryId: dto.categoryId,
+        expiresAt,
+        replacesDocumentId: dto.replacesDocumentId,
       },
     });
   }

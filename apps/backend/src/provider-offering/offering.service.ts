@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ProviderOffering, ProviderStatus } from '@prisma/client';
+import { OnboardingDocumentStatus, ProviderOffering, ProviderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProviderService } from '../provider/provider.service';
 import { ServiceService } from '../catalogue/service/service.service';
@@ -31,6 +31,7 @@ export class OfferingService {
       );
     }
     await this.serviceService.assertExistsOrThrow(dto.serviceId);
+    await this.assertComplianceClear(provider.id, dto.serviceId);
     if (dto.variantId) {
       await this.variantService.assertBelongsToService(
         dto.serviceId,
@@ -81,6 +82,15 @@ export class OfferingService {
     if (dto.serviceId) {
       await this.serviceService.assertExistsOrThrow(dto.serviceId);
     }
+    if (existing.complianceSuspendedAt && dto.serviceId && dto.serviceId !== existing.serviceId) {
+      throw new ConflictException('A compliance-suspended offering cannot be moved to another service category');
+    }
+    if (existing.complianceSuspendedAt && dto.isActive === true) {
+      throw new ConflictException('This offering is suspended for compliance; submit and obtain approval for a valid renewal first');
+    }
+    if (dto.isActive === true) {
+      await this.assertComplianceClear(provider.id, dto.serviceId ?? existing.serviceId);
+    }
     if (dto.variantId) {
       const effectiveServiceId = dto.serviceId ?? existing.serviceId;
       await this.variantService.assertBelongsToService(
@@ -101,6 +111,9 @@ export class OfferingService {
         currency: dto.currency,
         notes: dto.notes,
         isActive: dto.isActive,
+        ...(existing.complianceSuspendedAt && dto.isActive === false
+          ? { complianceWasActive: false }
+          : {}),
       },
     });
   }
@@ -146,6 +159,24 @@ export class OfferingService {
       throw new NotFoundException('Offering not found');
     }
     return offering;
+  }
+
+  private async assertComplianceClear(providerId: string, serviceId: string): Promise<void> {
+    const service = await this.prisma.service.findUnique({
+      where: { id: serviceId },
+      select: { categoryId: true },
+    });
+    const blockedDocument = await this.prisma.onboardingDocument.findFirst({
+      where: {
+        application: { is: { providerId } },
+        status: { in: [OnboardingDocumentStatus.EXPIRED, OnboardingDocumentStatus.REJECTED] },
+        OR: [{ categoryId: null }, { categoryId: service?.categoryId ?? '__missing_category__' }],
+      },
+      select: { id: true },
+    });
+    if (blockedDocument) {
+      throw new ConflictException('An expired or rejected compliance document prevents activating this service category');
+    }
   }
 
   private async assertNoDuplicateOffering(

@@ -29,16 +29,16 @@ describe('Provider document and onboarding HTTP contracts',()=>{
   const file={buffer:Buffer.from('%PDF-1.7'),size:8,mimetype:'application/pdf',originalname:'id.pdf'} as UploadedDocument;
   svc.findOwn.mockResolvedValue({id:'app-1'});
   storage.upload.mockResolvedValue('r2://private/onboarding/app-1/evidence.pdf');
-  await controller.uploadDocument(user,OnboardingDocumentType.IDENTITY,file);
+  await controller.uploadDocument(user,{type:OnboardingDocumentType.IDENTITY,categoryId:'category-1',expiresAt:'2027-12-31T00:00:00.000Z'},file);
   expect(storage.upload).toHaveBeenCalledWith('app-1',file);
   expect(svc.addOwnDocument).toHaveBeenCalledWith('provider-user',{
-    type:OnboardingDocumentType.IDENTITY,fileUrl:'r2://private/onboarding/app-1/evidence.pdf',
+    type:OnboardingDocumentType.IDENTITY,categoryId:'category-1',expiresAt:'2027-12-31T00:00:00.000Z',fileUrl:'r2://private/onboarding/app-1/evidence.pdf',
   });
  });
  it('does not link any document when private storage fails',async()=>{
   svc.findOwn.mockResolvedValue({id:'app-1'});
   storage.upload.mockRejectedValue(new Error('R2 unavailable'));
-  await expect(controller.uploadDocument(user,OnboardingDocumentType.IDENTITY,{} as UploadedDocument)).rejects.toThrow('R2 unavailable');
+  await expect(controller.uploadDocument(user,{type:OnboardingDocumentType.IDENTITY},{} as UploadedDocument)).rejects.toThrow('R2 unavailable');
   expect(svc.addOwnDocument).not.toHaveBeenCalled();
  });
  it('lists only the authenticated provider\'s documents',async()=>{

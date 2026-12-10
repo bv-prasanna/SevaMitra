@@ -31,6 +31,9 @@ import { ListApplicationsQueryDto } from './dto/list-applications-query.dto';
 import { ReviewApplicationDto } from './dto/review-application.dto';
 import { ApplicationDto } from './dto/responses/application.dto';
 import { ErrorResponseDto } from '../common/dto/error-response.dto';
+import { DocumentComplianceService } from './document-compliance.service';
+import { ReviewDocumentDto } from './dto/review-document.dto';
+import { ListComplianceDocumentsDto } from './dto/list-compliance-documents.dto';
 
 @ApiTags('Provider Onboarding')
 @ApiBearerAuth()
@@ -38,7 +41,7 @@ import { ErrorResponseDto } from '../common/dto/error-response.dto';
 @RequirePermissions('provider.onboarding.review')
 @Controller({ path: 'provider-onboarding/applications', version: '1' })
 export class ApplicationAdminController {
-  constructor(private readonly applicationService: ApplicationService, private readonly storage:PrivateDocumentStorage) {}
+  constructor(private readonly applicationService: ApplicationService, private readonly storage:PrivateDocumentStorage, private readonly compliance: DocumentComplianceService) {}
 
   @Get()
   @ApiOperation({
@@ -47,6 +50,22 @@ export class ApplicationAdminController {
   @ApiOkResponse({ type: ApplicationDto, isArray: true })
   findAll(@Query() query: ListApplicationsQueryDto) {
     return this.applicationService.findAll(query.status);
+  }
+
+  @Get('compliance-documents')
+  @ApiOperation({ summary: 'List provider compliance documents awaiting review' })
+  listComplianceDocuments(@Query() query: ListComplianceDocumentsDto) {
+    return this.compliance.listForReview(query.status);
+  }
+
+  @Post('compliance-documents/:documentId/review')
+  @ApiOperation({ summary: 'Approve or reject a provider compliance document; approval may restore only compliance-suspended offerings' })
+  reviewComplianceDocument(
+    @Param('documentId') documentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ReviewDocumentDto,
+  ) {
+    return this.compliance.review(documentId, user.id, dto);
   }
 
   @Get(':id')
