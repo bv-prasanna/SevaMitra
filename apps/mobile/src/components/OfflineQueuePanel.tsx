@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   listOfflineMutations,
@@ -22,6 +22,7 @@ const titleFor = (item: OfflineMutation) => {
 export function OfflineQueuePanel({ role }: { role: OfflineRole }) {
   const [items, setItems] = useState<OfflineMutation[]>([]);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [message, setMessage] = useState('');
 
   const refresh = useCallback(async () => {
@@ -34,7 +35,8 @@ export function OfflineQueuePanel({ role }: { role: OfflineRole }) {
   }, [role]);
 
   const sync = useCallback(async () => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setMessage('');
     try {
@@ -53,9 +55,10 @@ export function OfflineQueuePanel({ role }: { role: OfflineRole }) {
       setMessage(error instanceof Error ? error.message : 'Unable to synchronize offline changes.');
       await refresh();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }, [busy, refresh, role]);
+  }, [refresh, role]);
 
   useEffect(() => {
     void refresh().then(() => sync());
