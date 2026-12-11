@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -7,6 +7,7 @@ import { PermissionsGuard } from '../iam/authorization/permissions.guard';
 import { RequirePermissions } from '../iam/authorization/require-permissions.decorator';
 import { RuntimeFlagsService } from './runtime-flags.service';
 import { SetRuntimeFlagDto } from './dto/set-runtime-flag.dto';
+import { ReviewRuntimeFlagDto } from './dto/review-runtime-flag.dto';
 
 @ApiTags('Runtime flags')
 @ApiBearerAuth()
@@ -21,10 +22,30 @@ export class RuntimeFlagsController {
     return this.flags.list();
   }
 
+  @Get('requests')
+  @RequirePermissions('runtime-flags.view')
+  listRequests(@Query('status') status?: 'PENDING' | 'APPROVED' | 'REJECTED') {
+    return this.flags.listRequests(status);
+  }
+
+  /** Existing PUT endpoint now creates a pending proposal; it never changes a live flag. */
   @Put(':key')
   @RequirePermissions('runtime-flags.view', 'runtime-flags.manage')
-  set(@Param('key') key: string, @Body() dto: SetRuntimeFlagDto,
-      @CurrentUser() actor: AuthenticatedUser) {
-    return this.flags.set(key, dto.enabled, dto.reason, actor.id);
+  request(@Param('key') key: string, @Body() dto: SetRuntimeFlagDto,
+    @CurrentUser() actor: AuthenticatedUser) {
+    return this.flags.requestChange(key, dto.enabled, dto.reason, actor.id, dto.expiresAt);
+  }
+
+  @Post('requests/:id/approve')
+  @RequirePermissions('runtime-flags.view', 'runtime-flags.manage')
+  approve(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
+    return this.flags.approveChange(id, actor.id);
+  }
+
+  @Post('requests/:id/reject')
+  @RequirePermissions('runtime-flags.view', 'runtime-flags.manage')
+  reject(@Param('id') id: string, @Body() dto: ReviewRuntimeFlagDto,
+    @CurrentUser() actor: AuthenticatedUser) {
+    return this.flags.rejectChange(id, actor.id, dto.reason);
   }
 }
