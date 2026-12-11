@@ -6,7 +6,7 @@ Updated: 2026-12-11. Payment recovery PR #41 and refund/payout hardening PR #42 
 
 | Requirement | Actual code change | Still required before production |
 |---|---|---|
-| Runtime flag governance | This feature branch adds pending proposals, second-person approval/rejection, reviewer/requester separation, immutable proposal history, optional expiry and expiry-aware discovery/booking enforcement | Review and merge PR; test rollback-as-new-proposal and role grants in staging |
+| Runtime flag governance | This feature branch adds pending proposals, second-person approval/rejection, reviewer/requester separation, durable proposal and review history, optional expiry and expiry-aware discovery/booking enforcement | Review and merge PR; test rollback-as-new-proposal and role grants in staging |
 | Duplicate booking requests | Optional `clientRequestId` (UUID), DB uniqueness per customer, serialized provider/day slot reservation, serializable retry, payload consistency checks | Mandatory client-key enforcement at public API boundary and Android/iOS race tests |
 | Payment recovery | Signed Razorpay webhook inbox, event dedupe, atomic capture transition, bounded retries and signed reconciliation | Real sandbox receipts, provision scheduler/secrets, multiple-capture review, finance sign-off |
 | Refund/payout state safety | Booking/provider scoped locks, deterministic keys, UNKNOWN outcomes, commission claim protection and audited manual resolution | Real gateway adapters/status lookup/webhooks, partial-refund allocation ledger, two-person finance controls and sandbox E2E |

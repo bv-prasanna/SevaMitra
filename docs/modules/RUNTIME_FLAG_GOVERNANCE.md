@@ -6,7 +6,7 @@
 - Submission creates a `PENDING` immutable proposal and does not alter the effective flag.
 - A second operator with the same permission must approve or reject it. The requester cannot review their own request.
 - Approval claims the pending request and applies the flag in one database transaction. A concurrent reviewer cannot apply the same proposal twice.
-- Rejection requires a reason. Every request remains in `ops.runtime_flag_changes` with requester, reviewer, decision and timestamps.
+- Rejection requires a reason. Each request remains in `ops.runtime_flag_changes` with requester, reviewer, decision and timestamps.
 - Rollback is a new proposal restoring the prior value; the previous proposal and applied record remain available for audit.
 
 ## Expiry semantics

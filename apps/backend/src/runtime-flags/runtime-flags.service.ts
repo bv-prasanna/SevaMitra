@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { RuntimeFlagChangeStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 const FLAG_KEY = /^[a-z0-9][a-z0-9._-]{1,127}$/;
@@ -11,7 +12,7 @@ export class RuntimeFlagsService {
     return this.prisma.runtimeFlag.findMany({ orderBy: { key: 'asc' } });
   }
 
-  listRequests(status?: 'PENDING' | 'APPROVED' | 'REJECTED') {
+  listRequests(status?: RuntimeFlagChangeStatus) {
     return this.prisma.runtimeFlagChange.findMany({
       where: status ? { status } : undefined,
       orderBy: { createdAt: 'desc' },
