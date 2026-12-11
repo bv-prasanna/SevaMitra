@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsBoolean, IsDateString, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class SetRuntimeFlagDto {
   @ApiProperty()
@@ -11,4 +11,9 @@ export class SetRuntimeFlagDto {
   @MinLength(8)
   @MaxLength(500)
   reason: string;
+
+  @ApiPropertyOptional({ description: 'Optional expiry instant in ISO-8601; expired overrides fall back to the configured safe default' })
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
 }
