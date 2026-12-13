@@ -2,7 +2,7 @@
 
 > Generated file. Edit `apps/backend/prisma/schema.prisma` and versioned migrations, then run `node scripts/docs/generate-prisma-catalog.mjs`. CI verifies that the generated Markdown is current. This is a **schema inventory**, not proof these migrations have been applied to a particular database.
 
-**Models:** 59 | **Enums:** 39 | **Versioned migrations:** 29 | **Namespaces:** auth, finance, marketplace, ops.
+**Models:** 60 | **Enums:** 40 | **Versioned migrations:** 30 | **Namespaces:** auth, finance, marketplace, ops.
 
 ## Physical table inventory
 
@@ -58,7 +58,8 @@
 | finance | tax_ledger_entries | TaxLedgerEntry | 7 | 1 |
 | marketplace | matching_cursors | MatchingCursor | 4 | 0 |
 | ops | push_devices | PushDevice | 6 | 1 |
-| ops | runtime_flags | RuntimeFlag | 5 | 0 |
+| ops | runtime_flags | RuntimeFlag | 6 | 0 |
+| ops | runtime_flag_changes | RuntimeFlagChange | 12 | 0 |
 | ops | incident_cases | IncidentCase | 14 | 0 |
 | ops | incident_case_activity | IncidentCaseActivity | 6 | 1 |
 | finance | tax_rules | FinanceTaxRule | 16 | 0 |
@@ -1068,6 +1069,28 @@ Physical column names respect Prisma `@map`. Types are Prisma source types (not 
 | 'reason' | 'reason' | 'String' | — |
 | 'updated_by' | 'updatedBy' | 'String' | — |
 | 'updated_at' | 'updatedAt' | 'DateTime' | updatedAt |
+| 'expires_at' | 'expiresAt' | 'DateTime?' | — |
+
+#### `ops.runtime_flag_changes` — `RuntimeFlagChange`
+
+| Column | Prisma field | Type | Attributes |
+| --- | --- | --- | --- |
+| 'id' | 'id' | 'String' | PK, @default(uuid() |
+| 'key' | 'key' | 'String' | — |
+| 'enabled' | 'enabled' | 'Boolean' | — |
+| 'reason' | 'reason' | 'String' | — |
+| 'expires_at' | 'expiresAt' | 'DateTime?' | — |
+| 'status' | 'status' | 'RuntimeFlagChangeStatus' | @default(PENDING) |
+| 'requested_by_id' | 'requestedById' | 'String' | — |
+| 'reviewed_by_id' | 'reviewedById' | 'String?' | — |
+| 'reviewed_at' | 'reviewedAt' | 'DateTime?' | — |
+| 'approved_at' | 'approvedAt' | 'DateTime?' | — |
+| 'review_note' | 'reviewNote' | 'String?' | — |
+| 'created_at' | 'createdAt' | 'DateTime' | @default(now() |
+
+**Composite keys/indexes:** `@@index([status, createdAt])`; `@@index([key, createdAt])`
+
+**Declared foreign-key fields:** `requestedById` → `User.id`; `reviewedById` → `User.id`
 
 #### `ops.incident_cases` — `IncidentCase`
 
@@ -1145,6 +1168,7 @@ Enums are PostgreSQL schema-qualified in Prisma; use migration SQL for the actua
 | marketplace | OrganizationStatus | PENDING, ACTIVE, SUSPENDED |
 | finance | TaxReviewStatus | UNASSESSED, REVIEW_REQUIRED, APPROVED, EXEMPT |
 | finance | TaxEntryType | GST_OUTPUT, GST_9_5, GST_TCS, INCOME_TDS_194O, ADJUSTMENT, REVERSAL |
+| ops | RuntimeFlagChangeStatus | PENDING, APPROVED, REJECTED |
 | ops | IncidentStatus | OPEN, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, CLOSED |
 | ops | IncidentSeverity | P0, P1, P2, P3 |
 | finance | FinanceGeoScope | ALL, STATE, DISTRICT, TALUK, TOWN |
@@ -1186,6 +1210,7 @@ These directories are already versioned in `apps/backend/prisma/migrations/`. Ap
 - `20261101101500_finance_rules_invoicing/migration.sql`
 - `20261125090000_add_payment_webhook_events/migration.sql`
 - `20261125100000_settlement_payout_idempotency/migration.sql`
+- `20261211120000_runtime_flag_two_person_approval/migration.sql`
 
 ## Important limits
 
