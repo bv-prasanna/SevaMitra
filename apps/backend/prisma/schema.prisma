@@ -82,6 +82,9 @@ model User {
   reportedIncidents IncidentCase[] @relation("IncidentReporter")
   assignedIncidents IncidentCase[] @relation("IncidentAssignee")
   incidentActions IncidentCaseActivity[] @relation("IncidentActor")
+  privacyConsents PrivacyConsent[]
+  privacyRequests DataSubjectRequest[] @relation("PrivacyRequestSubject")
+  reviewedPrivacyRequests DataSubjectRequest[] @relation("PrivacyRequestReviewer")
 
   @@map("users")
   @@schema("auth")
@@ -2054,4 +2057,62 @@ model BillingInvoiceSequence {
   nextValue Int @default(1) @map("next_value")
   @@map("invoice_sequences")
   @@schema("finance")
+}
+
+
+enum PrivacyConsentPurpose {
+  MARKETING
+  SERVICE_COMMUNICATIONS
+  LOCATION
+  ANALYTICS
+  @@schema("auth")
+}
+
+enum PrivacyRequestType {
+  ACCESS
+  ERASURE
+  @@schema("auth")
+}
+
+enum PrivacyRequestStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  COMPLETED
+  @@schema("auth")
+}
+
+model PrivacyConsent {
+  id             String @id @default(uuid())
+  userId         String @map("user_id")
+  user           User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  purpose        PrivacyConsentPurpose
+  policyVersion  String @map("policy_version")
+  granted        Boolean
+  source         String
+  idempotencyKey String @unique @map("idempotency_key")
+  capturedAt     DateTime @default(now()) @map("captured_at")
+  @@index([userId, purpose, capturedAt])
+  @@map("privacy_consents")
+  @@schema("auth")
+}
+
+model DataSubjectRequest {
+  id              String @id @default(uuid())
+  userId          String @map("user_id")
+  user            User @relation("PrivacyRequestSubject", fields: [userId], references: [id], onDelete: Restrict)
+  type            PrivacyRequestType
+  status          PrivacyRequestStatus @default(SUBMITTED)
+  reason          String?
+  requestedAt     DateTime @default(now()) @map("requested_at")
+  reviewedById    String? @map("reviewed_by_id")
+  reviewedBy      User? @relation("PrivacyRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt      DateTime? @map("reviewed_at")
+  resolutionNote  String? @map("resolution_note")
+  completedAt     DateTime? @map("completed_at")
+  @@index([status, requestedAt])
+  @@index([userId, type, status])
+  @@map("data_subject_requests")
+  @@schema("auth")
 }

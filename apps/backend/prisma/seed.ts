@@ -58,6 +58,11 @@ async function main() {
         permissions: ['finance.tax.manage','finance.pricing.manage','finance.billing.manage','tax.assessment.manage','refund.manage','refund.view','refund.policy.manage','refund.policy.view','settlement.manage','settlement.view','settlement.config.manage','settlement.config.view'],
       },
       {
+        name: 'PRIVACY_OFFICER',
+        description: 'Review data subject requests and privacy operations',
+        permissions: ['privacy.request.review'],
+      },
+      {
         name: 'INCIDENT_MANAGER',
         description: 'Review, assign, resolve and escalate support incidents',
         permissions: ['incident.manage'],

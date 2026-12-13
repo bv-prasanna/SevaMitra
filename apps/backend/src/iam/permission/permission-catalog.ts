@@ -108,6 +108,10 @@ export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
     description: 'Send an operational or promotional notification to a user',
   },
   {
+    key: 'privacy.request.review',
+    description: 'Review, approve, reject and close data subject access or erasure requests',
+  },
+  {
     key: 'runtime-flags.view',
     description: 'View runtime flag values and operational status',
   },

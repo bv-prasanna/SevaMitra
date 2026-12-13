@@ -6,6 +6,7 @@ import { validateEnv } from './common/config/env.validation';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { FinanceConfigModule } from './finance-config/finance-config.module';
 import { IncidentModule } from './incident/incident.module';
+import { PrivacyModule } from './privacy/privacy.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
@@ -64,6 +65,7 @@ import { RuntimeFlagsModule } from './runtime-flags/runtime-flags.module';
     RefundModule,
     RuntimeFlagsModule,
     IncidentModule,
+    PrivacyModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
