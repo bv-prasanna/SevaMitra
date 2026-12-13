@@ -86,7 +86,8 @@ test('runtime flag manager receives the change form',async({page})=>{
     canJoinProvider:false,canJoinAgent:false,providerStatus:null,agentStatus:null,
   }}));
   await page.route(API+'/runtime-flags',r=>r.fulfill({json:[]}));
+  await page.route(API+'/runtime-flags/requests**',r=>r.fulfill({json:[]}));
   await page.goto('/admin/runtime-flags/');
   await expect(page.locator('#flag-key')).toBeVisible();
-  await expect(page.getByRole('button',{name:/Review runtime flag change/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Review proposed change/})).toBeVisible();
 });
