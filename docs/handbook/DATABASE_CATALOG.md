@@ -2,7 +2,7 @@
 
 > Generated file. Edit `apps/backend/prisma/schema.prisma` and versioned migrations, then run `node scripts/docs/generate-prisma-catalog.mjs`. CI verifies that the generated Markdown is current. This is a **schema inventory**, not proof these migrations have been applied to a particular database.
 
-**Models:** 59 | **Enums:** 39 | **Versioned migrations:** 29 | **Namespaces:** auth, finance, marketplace, ops.
+**Models:** 60 | **Enums:** 40 | **Versioned migrations:** 30 | **Namespaces:** auth, finance, marketplace, ops.
 
 ## Physical table inventory
 
@@ -47,6 +47,7 @@
 | finance | payment_webhook_events | PaymentWebhookEvent | 14 | 0 |
 | finance | refund_policies | RefundPolicy | 17 | 4 |
 | finance | refunds | Refund | 17 | 2 |
+| finance | refund_gateway_transactions | RefundGatewayTransaction | 13 | 2 |
 | ops | audit_log | AuditLog | 14 | 1 |
 | ops | notifications | Notification | 14 | 1 |
 | marketplace | provider_companies | ProviderCompany | 6 | 0 |
@@ -403,6 +404,28 @@ Physical column names respect Prisma `@map`. Types are Prisma source types (not 
 **Composite keys/indexes:** `@@index([appliedPolicyId])`
 
 **Declared foreign-key fields:** `bookingId` → `Booking.id`; `appliedPolicyId` → `RefundPolicy.id`
+
+#### `finance.refund_gateway_transactions` — `RefundGatewayTransaction`
+
+| Column | Prisma field | Type | Attributes |
+| --- | --- | --- | --- |
+| 'id' | 'id' | 'String' | PK, @default(uuid() |
+| 'refund_id' | 'refundId' | 'String' | — |
+| 'payment_id' | 'paymentId' | 'String' | — |
+| 'amount' | 'amount' | 'Decimal' | @db.Decimal(10, 2) |
+| 'currency' | 'currency' | 'String' | — |
+| 'idempotency_key' | 'idempotencyKey' | 'String' | UNIQUE |
+| 'attempt_no' | 'attemptNo' | 'Int' | @default(1) |
+| 'gateway_refund_id' | 'gatewayRefundId' | 'String?' | UNIQUE |
+| 'status' | 'status' | 'RefundGatewayTransactionStatus' | @default(PENDING) |
+| 'failure_reason' | 'failureReason' | 'String?' | — |
+| 'refunded_at' | 'refundedAt' | 'DateTime?' | — |
+| 'created_at' | 'createdAt' | 'DateTime' | @default(now() |
+| 'updated_at' | 'updatedAt' | 'DateTime' | updatedAt |
+
+**Composite keys/indexes:** `@@unique([refundId, paymentId, attemptNo])`; `@@index([paymentId, status])`; `@@index([refundId, status])`
+
+**Declared foreign-key fields:** `refundId` → `Refund.id`; `paymentId` → `Payment.id`
 
 #### `finance.provider_tax_profiles` — `ProviderTaxProfile`
 
@@ -1140,6 +1163,7 @@ Enums are PostgreSQL schema-qualified in Prisma; use migration SQL for the actua
 | finance | SettlementStatus | PENDING, PAID, FAILED, UNKNOWN |
 | finance | RefundReason | CUSTOMER_CANCELLED, PROVIDER_CANCELLED, CUSTOMER_NO_SHOW, PROVIDER_NO_SHOW, BOOKING_REJECTED |
 | finance | RefundStatus | PENDING, REFUNDED, FAILED, UNKNOWN |
+| finance | RefundGatewayTransactionStatus | PENDING, REFUNDED, FAILED, UNKNOWN |
 | ops | NotificationChannel | SMS, WHATSAPP, PUSH, EMAIL, IN_APP |
 | ops | NotificationStatus | PENDING, SENDING, SENT, FAILED, DEAD |
 | marketplace | OrganizationStatus | PENDING, ACTIVE, SUSPENDED |
@@ -1186,6 +1210,7 @@ These directories are already versioned in `apps/backend/prisma/migrations/`. Ap
 - `20261101101500_finance_rules_invoicing/migration.sql`
 - `20261125090000_add_payment_webhook_events/migration.sql`
 - `20261125100000_settlement_payout_idempotency/migration.sql`
+- `20261215100000_partial_refund_gateway_ledger/migration.sql`
 
 ## Important limits
 
