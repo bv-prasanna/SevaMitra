@@ -55,7 +55,7 @@ describe('PrivacyService', () => {
   });
 
   it('returns the original event when an identical idempotent consent replay occurs', async () => {
-    const event = { userId: 'user-1', purpose: PrivacyConsentPurpose.MARKETING, policyVersion: '2026.12', granted: false };
+    const event = { userId: 'user-1', purpose: PrivacyConsentPurpose.MARKETING, policyVersion: '2026.12', granted: false, source: 'WEB' };
     prisma.privacyConsent.create.mockRejectedValue({ code: 'P2002' });
     prisma.privacyConsent.findUnique.mockResolvedValue({ ...event, idempotencyKey: 'a1f5f45e-7db0-4c2d-8d2e-4b8f7df40e11' });
     await expect(service.recordConsent('user-1', {
