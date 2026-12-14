@@ -1216,6 +1216,8 @@ model Payment {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  refundTransactions RefundGatewayTransaction[]
+
   @@index([bookingId])
   @@unique([bookingId, clientRequestId])
   @@map("payments")
@@ -1474,6 +1476,15 @@ enum RefundStatus {
   @@schema("finance")
 }
 
+enum RefundGatewayTransactionStatus {
+  PENDING
+  REFUNDED
+  FAILED
+  UNKNOWN
+
+  @@schema("finance")
+}
+
 /// Reuses CommissionScopeType for the same reason SettlementConfig does —
 /// "at what level is this business rule scoped" is identical across
 /// Commission/Settlement/Refund. Unlike CommissionRule (one active rule
@@ -1584,6 +1595,7 @@ model Refund {
   manualResolvedAt DateTime? @map("manual_resolved_at")
 
   refundedAt DateTime? @map("refunded_at")
+  gatewayTransactions RefundGatewayTransaction[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1592,6 +1604,33 @@ model Refund {
   @@map("refunds")
   @@schema("finance")
 }
+
+/// Immutable per-payment gateway refund records. A policy refund may span
+/// multiple captured payments; each gateway call has its own stable key and
+/// independently reconcilable outcome.
+model RefundGatewayTransaction {
+  id String @id @default(uuid())
+  refundId String @map("refund_id")
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  paymentId String @map("payment_id")
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  amount Decimal @db.Decimal(10, 2)
+  currency String
+  idempotencyKey String @unique @map("idempotency_key")
+  attemptNo Int @default(1) @map("attempt_no")
+  gatewayRefundId String? @unique @map("gateway_refund_id")
+  status RefundGatewayTransactionStatus @default(PENDING)
+  failureReason String? @map("failure_reason")
+  refundedAt DateTime? @map("refunded_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@unique([refundId, paymentId, attemptNo])
+  @@index([paymentId, status])
+  @@index([refundId, status])
+  @@map("refund_gateway_transactions")
+  @@schema("finance")
+}
+
 
 // ---------------------------------------------------------------------------
 // ops schema — Audit + Notification modules (docs/ARCHITECTURE.md §5.3,

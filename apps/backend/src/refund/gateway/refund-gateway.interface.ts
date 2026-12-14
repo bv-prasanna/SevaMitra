@@ -7,19 +7,14 @@ export class RefundNotConfiguredException extends ServiceUnavailableException {
   }
 }
 
-/**
- * RefundService only needs to initiate one refund per booking — actual
- * Razorpay refund API integration (docs/ARCHITECTURE.md §12.1) doesn't
- * exist yet. This interface is the seam: swap StubRefundGateway for a
- * real implementation without touching RefundService, the same pattern
- * already used for OTP delivery, customer payments, provider payouts, and
- * notifications.
- */
+export type RefundGatewayStatus = 'processed' | 'pending' | 'failed';
+
+/** A gateway refund targets one captured payment, not a booking aggregate. */
 export interface RefundGateway {
   initiateRefund(
-    bookingId: string,
+    gatewayPaymentId: string,
     amount: number,
     currency: string,
     idempotencyKey: string,
-  ): Promise<{ refundReference: string }>;
+  ): Promise<{ refundReference: string; status: RefundGatewayStatus }>;
 }

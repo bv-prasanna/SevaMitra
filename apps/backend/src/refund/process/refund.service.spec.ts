@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
   BookingParty, BookingStatus, CommissionScopeType, RefundReason, RefundStatus,
+  RefundGatewayTransactionStatus,
 } from '@prisma/client';
 import { RefundService } from './refund.service';
 import { RefundNotConfiguredException } from '../gateway/refund-gateway.interface';
@@ -14,12 +15,15 @@ import type { CustomerService } from '../../customer/customer.service';
 describe('RefundService', () => {
   let prisma: {
     refund: { update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock; findMany: jest.Mock };
+    payment: { findMany: jest.Mock };
+    refundGatewayTransaction: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
     refundPolicy: { findFirst: jest.Mock };
     $transaction: jest.Mock;
   };
   let tx: {
     $executeRaw: jest.Mock;
     refund: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
+    refundGatewayTransaction: { findMany: jest.Mock; create: jest.Mock };
     auditLog: { create: jest.Mock };
   };
   let bookingService: { findByIdOrThrow: jest.Mock };
@@ -29,6 +33,7 @@ describe('RefundService', () => {
   let customerService: { getActiveProfileOrThrow: jest.Mock };
   let refundGateway: { initiateRefund: jest.Mock };
   let service: RefundService;
+  let transactionRows: Array<Record<string, any>>;
 
   const cancelledBooking = {
     id: 'booking-1', status: BookingStatus.CANCELLED,
@@ -43,23 +48,48 @@ describe('RefundService', () => {
   };
 
   beforeEach(() => {
+    transactionRows = [];
     tx = {
       $executeRaw: jest.fn(),
       refund: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue(refund),
-        update: jest.fn().mockResolvedValue(refund),
+        update: jest.fn().mockImplementation(({data}: {data:any}) => Promise.resolve({...refund, ...data})),
+      },
+      refundGatewayTransaction: {
+        findMany: jest.fn().mockImplementation(({where}: {where:any}) =>
+          Promise.resolve(where.status
+            ? transactionRows.filter(row => row.status === where.status)
+            : transactionRows)),
+        create: jest.fn().mockImplementation(({data}: {data:any}) => {
+          const row = {id:'txn-' + (transactionRows.length + 1), ...data};
+          transactionRows.push(row);
+          return Promise.resolve(row);
+        }),
+        updateMany: jest.fn().mockResolvedValue({count:1}),
       },
       auditLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
     };
     prisma = {
       refund: {
-        update: jest.fn().mockResolvedValue({ ...refund, status: RefundStatus.REFUNDED }),
+        update: jest.fn().mockImplementation(({data}: {data:any}) => Promise.resolve({...refund, ...data})),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUnique: jest.fn().mockResolvedValue({ ...refund, status: RefundStatus.REFUNDED }),
         findMany: jest.fn().mockResolvedValue([]),
       },
       refundPolicy: { findFirst: jest.fn().mockResolvedValue(null) },
+      payment: { findMany: jest.fn().mockResolvedValue([{id:'payment-1', amount:500, gatewayPaymentId:'pay_12345', createdAt:new Date()}]) },
+      refundGatewayTransaction: {
+        findMany: jest.fn().mockImplementation(({where}: {where:any}) =>
+          Promise.resolve(transactionRows.filter(row => row.refundId === where.refundId))),
+        create: jest.fn().mockResolvedValue({id:'txn-1'}),
+        update: jest.fn().mockImplementation(({where, data}: {where:any; data:any}) => {
+          const row = transactionRows.find(item => item.id === where.id);
+          if (row) Object.assign(row, data);
+          return Promise.resolve(row);
+        }),
+        updateMany: jest.fn().mockResolvedValue({count:1}),
+      },
       $transaction: jest.fn(async (callback: (client: unknown) => unknown) => callback(tx)),
     };
     bookingService = { findByIdOrThrow: jest.fn().mockResolvedValue(cancelledBooking) };
@@ -68,7 +98,7 @@ describe('RefundService', () => {
     serviceService = { findOne: jest.fn().mockResolvedValue(catalogueService) };
     customerService = { getActiveProfileOrThrow: jest.fn().mockResolvedValue({ id: 'customer-1' }) };
     refundGateway = {
-      initiateRefund: jest.fn().mockResolvedValue({ refundReference: 'stub_refund_1' }),
+      initiateRefund: jest.fn().mockResolvedValue({ refundReference: 'stub_refund_1', status: 'processed' }),
     };
     service = new RefundService(
       prisma as unknown as PrismaService,
@@ -146,7 +176,7 @@ describe('RefundService', () => {
       expect(result).not.toHaveProperty('idempotencyKey');
       expect(tx.$executeRaw).toHaveBeenCalled();
       expect(refundGateway.initiateRefund).toHaveBeenCalledWith(
-        'booking-1', 250, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/),
+        'pay_12345', 250, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/),
       );
     });
 
@@ -158,7 +188,7 @@ describe('RefundService', () => {
         data: expect.objectContaining({ status: RefundStatus.PENDING, failureReason: null }),
       }));
       expect(refundGateway.initiateRefund).toHaveBeenCalledWith(
-        'booking-1', 250, 'INR', refund.idempotencyKey,
+        'pay_12345', 250, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/),
       );
     });
 
@@ -189,9 +219,12 @@ describe('RefundService', () => {
       refundGateway.initiateRefund.mockRejectedValue(new RefundNotConfiguredException());
       prisma.refund.findUnique.mockResolvedValue({ ...refund, status: RefundStatus.FAILED });
       await service.process('booking-1');
-      expect(prisma.refund.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: 'refund-1', status: RefundStatus.PENDING },
+      expect(prisma.refund.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'refund-1' },
         data: expect.objectContaining({ status: RefundStatus.FAILED }),
+      }));
+      expect(prisma.refundGatewayTransaction.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: RefundGatewayTransactionStatus.FAILED }),
       }));
     });
 
@@ -199,10 +232,27 @@ describe('RefundService', () => {
       refundGateway.initiateRefund.mockRejectedValue(new Error('network timeout'));
       prisma.refund.findUnique.mockResolvedValue({ ...refund, status: RefundStatus.UNKNOWN });
       await service.process('booking-1');
-      expect(prisma.refund.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: 'refund-1', status: RefundStatus.PENDING },
+      expect(prisma.refund.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'refund-1' },
         data: expect.objectContaining({ status: RefundStatus.UNKNOWN }),
       }));
+      expect(prisma.refundGatewayTransaction.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: RefundGatewayTransactionStatus.UNKNOWN }),
+      }));
+    });
+
+    it('splits a policy refund across multiple captured payments and records each gateway leg', async () => {
+      prisma.payment.findMany.mockResolvedValue([
+        {id:'payment-1', amount:200, gatewayPaymentId:'pay_12345', createdAt:new Date('2026-01-01')},
+        {id:'payment-2', amount:300, gatewayPaymentId:'pay_67890', createdAt:new Date('2026-01-02')},
+      ]);
+      const result = await service.process('booking-1');
+      expect(result.status).toBe(RefundStatus.REFUNDED);
+      expect(refundGateway.initiateRefund).toHaveBeenNthCalledWith(1,
+        'pay_12345', 200, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/));
+      expect(refundGateway.initiateRefund).toHaveBeenNthCalledWith(2,
+        'pay_67890', 50, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/));
+      expect(tx.refundGatewayTransaction.create).toHaveBeenCalledTimes(2);
     });
 
     it('rejects when nothing was paid', async () => {

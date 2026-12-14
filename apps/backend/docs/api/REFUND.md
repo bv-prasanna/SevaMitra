@@ -19,7 +19,9 @@
 - A booking-scoped PostgreSQL advisory transaction lock prevents two concurrent requests from submitting a refund for the same booking.
 - The refund has a deterministic SHA-256 idempotency key derived from the booking, reason, policy, amount and currency.
 - PENDING, REFUNDED and UNKNOWN records cannot be submitted again. A PENDING row older than five minutes is moved to UNKNOWN on the next process request without another gateway call. FAILED can be retried with the same idempotency key because the disabled gateway has proved that no external request was sent.
-- A timeout or unclassified error becomes UNKNOWN; it is never automatically retried because the provider may already have processed it.
+- A timeout, pending response, non-success HTTP response or mismatched gateway response becomes UNKNOWN; it is never automatically retried because the provider may already have processed it.
+- The policy refund is allocated in payment creation order across captured ONLINE payments. Each leg is persisted in `finance.refund_gateway_transactions` with its own attempt number and gateway refund reference.
+- A refund amount that exceeds captured online payments is rejected for manual cash reconciliation; cash is never sent to the online gateway.
 - Idempotency keys and internal resolver identities are not returned by the API. Customer endpoints redact internal manual-resolution notes.
 
 ## Manual resolution
@@ -45,4 +47,4 @@
 - FAILED: the adapter proves no refund request was submitted, or an operator confirms no refund.
 - UNKNOWN: provider outcome is uncertain; manual reconciliation is required.
 
-This implementation still supports one policy-calculated refund per booking. Partial refunds, payment-level allocation across cash/online collections, a real Razorpay refund adapter, refund webhook reconciliation, and a full refund ledger remain open. The stub is development/test only; staging/production uses the disabled gateway. Keep collection disabled until sandbox E2E and finance approval are complete.
+This implementation still supports one policy-calculated aggregate refund per booking; that amount can be split across multiple captured online payments and each gateway leg is recorded separately. Arbitrary operator-entered partial refund requests, cash-return processing, signed refund webhooks/status reconciliation, two-person approval and a complete finance reconciliation console remain open. The Razorpay adapter is opt-in through `REFUND_PROVIDER=razorpay`; the default staging/production adapter remains disabled. Keep live refunds disabled until sandbox E2E and finance approval are complete.

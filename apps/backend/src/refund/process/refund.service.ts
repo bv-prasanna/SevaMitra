@@ -12,6 +12,9 @@ import {
   Refund,
   RefundReason,
   RefundStatus,
+  RefundGatewayTransactionStatus,
+  PaymentStatus,
+  PaymentMethod,
 } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -78,9 +81,35 @@ export class RefundService {
       .update([bookingId, reason, policy.id, refundAmount.toFixed(2), booking.currency].join(':'))
       .digest('hex');
 
-    // A booking-scoped lock prevents concurrent admin retries from both
-    // submitting a refund. FAILED means the adapter proved no request was
-    // submitted; UNKNOWN must be reconciled manually and is never retried.
+    // A gateway refund must be linked to a captured online payment. Cash
+    // collections are not sent to Razorpay; they require a separately
+    // evidenced manual cash-return workflow.
+    const paidPayments = await this.prisma.payment.findMany({
+      where: { bookingId, status: PaymentStatus.SUCCEEDED, method: PaymentMethod.ONLINE, gatewayPaymentId: { not: null } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const onlinePaidCents = paidPayments.reduce((sum, payment) => sum + Math.round(Number(payment.amount) * 100), 0);
+    const refundCents = Math.round(refundAmount * 100);
+    if (onlinePaidCents < refundCents) {
+      throw new ConflictException('Refund exceeds captured online payments; reconcile any cash collection manually');
+    }
+    const allocations: Array<{ paymentId: string; gatewayPaymentId: string; amount: number }> = [];
+    let remainingCents = refundCents;
+    for (const payment of paidPayments) {
+      if (remainingCents <= 0) break;
+      const availableCents = Math.round(Number(payment.amount) * 100);
+      const amountCents = Math.min(availableCents, remainingCents);
+      if (amountCents > 0 && payment.gatewayPaymentId) {
+        allocations.push({ paymentId: payment.id, gatewayPaymentId: payment.gatewayPaymentId, amount: amountCents / 100 });
+        remainingCents -= amountCents;
+      }
+    }
+    if (remainingCents !== 0 || allocations.length === 0) {
+      throw new ConflictException('Captured payments could not be allocated to the refund amount');
+    }
+
+    // One aggregate refund per booking, with a separate immutable ledger row
+    // for each payment/refund attempt. UNKNOWN is never automatically retried.
     const claim = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`refund:${bookingId}`}))`;
       const existing = await tx.refund.findUnique({ where: { bookingId } });
@@ -93,7 +122,7 @@ export class RefundService {
             failureReason: 'No confirmed refund outcome within five minutes; manual reconciliation is required',
           },
         });
-        return { refund: unknown, shouldInitiate: false };
+        return { refund: unknown, shouldInitiate: false, transactions: [] as any[] };
       }
       if (existing && existing.status !== RefundStatus.FAILED) {
         throw new ConflictException(
@@ -113,45 +142,93 @@ export class RefundService {
       const refund = existing
         ? await tx.refund.update({ where: { id: existing.id }, data })
         : await tx.refund.create({ data: { bookingId, ...data } });
-      return { refund, shouldInitiate: true };
+      const prior = await tx.refundGatewayTransaction.findMany({
+        where: { refundId: refund.id },
+        select: { paymentId: true, attemptNo: true },
+      });
+      for (const allocation of allocations) {
+        const previousAttempts = prior.filter((row: { paymentId: string }) => row.paymentId === allocation.paymentId)
+          .map((row: { attemptNo: number }) => row.attemptNo);
+        const attemptNo = previousAttempts.length ? Math.max(...previousAttempts) + 1 : 1;
+        const transactionKey = createHash('sha256')
+          .update([refund.idempotencyKey, allocation.paymentId, allocation.amount.toFixed(2), String(attemptNo)].join(':'))
+          .digest('hex');
+        await tx.refundGatewayTransaction.create({
+          data: {
+            refundId: refund.id,
+            paymentId: allocation.paymentId,
+            amount: allocation.amount,
+            currency: booking.currency,
+            idempotencyKey: transactionKey,
+            attemptNo,
+            status: RefundGatewayTransactionStatus.PENDING,
+          },
+        });
+      }
+      const transactions = await tx.refundGatewayTransaction.findMany({
+        where: { refundId: refund.id, status: RefundGatewayTransactionStatus.PENDING },
+        orderBy: { createdAt: 'asc' },
+      });
+      return { refund, shouldInitiate: true, transactions };
     });
     if (!claim.shouldInitiate) return this.toResponse(claim.refund);
-    const refund = claim.refund;
 
-    try {
-      const { refundReference } = await this.refundGateway.initiateRefund(
-        bookingId,
-        refundAmount,
-        booking.currency,
-        refund.idempotencyKey,
-      );
-      await this.prisma.refund.updateMany({
-        where: { id: refund.id, status: RefundStatus.PENDING },
-        data: {
-          status: RefundStatus.REFUNDED,
-          refundReference,
-          refundedAt: new Date(),
-          failureReason: null,
-        },
-      });
-      const updated = await this.prisma.refund.findUnique({ where: { id: refund.id } });
-      if (!updated) throw new NotFoundException('Refund disappeared after gateway response');
-      return this.toResponse(updated);
-    } catch (error) {
-      const definitelyNotSubmitted = error instanceof RefundNotConfiguredException;
-      await this.prisma.refund.updateMany({
-        where: { id: refund.id, status: RefundStatus.PENDING },
-        data: {
-          status: definitelyNotSubmitted ? RefundStatus.FAILED : RefundStatus.UNKNOWN,
-          failureReason: error instanceof Error
-            ? error.message.slice(0, 300)
-            : 'Refund outcome is unknown; manual reconciliation is required',
-        },
-      });
-      const updated = await this.prisma.refund.findUnique({ where: { id: refund.id } });
-      if (!updated) throw new NotFoundException('Refund disappeared during recovery');
-      return this.toResponse(updated);
+    const references: string[] = [];
+    for (const transaction of claim.transactions) {
+      const allocation = allocations.find((item) => item.paymentId === transaction.paymentId);
+      if (!allocation) continue;
+      try {
+        const result = await this.refundGateway.initiateRefund(
+          allocation.gatewayPaymentId,
+          Number(transaction.amount),
+          transaction.currency,
+          transaction.idempotencyKey,
+        );
+        references.push(result.refundReference);
+        const status = result.status === 'processed' ? RefundGatewayTransactionStatus.REFUNDED
+          : result.status === 'failed' ? RefundGatewayTransactionStatus.FAILED
+          : RefundGatewayTransactionStatus.UNKNOWN;
+        await this.prisma.refundGatewayTransaction.update({
+          where: { id: transaction.id },
+          data: {
+            status,
+            gatewayRefundId: result.refundReference,
+            refundedAt: status === RefundGatewayTransactionStatus.REFUNDED ? new Date() : null,
+            failureReason: status === RefundGatewayTransactionStatus.UNKNOWN ? 'Gateway refund is pending; reconcile before retrying' : null,
+          },
+        });
+      } catch (error) {
+        const definitelyNotSubmitted = error instanceof RefundNotConfiguredException;
+        await this.prisma.refundGatewayTransaction.update({
+          where: { id: transaction.id },
+          data: {
+            status: definitelyNotSubmitted ? RefundGatewayTransactionStatus.FAILED : RefundGatewayTransactionStatus.UNKNOWN,
+            failureReason: error instanceof Error ? error.message.slice(0, 300) : 'Refund outcome is unknown',
+          },
+        });
+      }
     }
+
+    const transactionStates = await this.prisma.refundGatewayTransaction.findMany({
+      where: { refundId: claim.refund.id },
+    });
+    const currentAttempt = transactionStates.filter((row: { attemptNo: number }) =>
+      claim.transactions.some((item: { id: string }) => item.id === row.id));
+    const allRefunded = currentAttempt.length > 0 && currentAttempt.every((row: { status: RefundGatewayTransactionStatus }) => row.status === RefundGatewayTransactionStatus.REFUNDED);
+    const allFailed = currentAttempt.length > 0 && currentAttempt.every((row: { status: RefundGatewayTransactionStatus }) => row.status === RefundGatewayTransactionStatus.FAILED);
+    const aggregateStatus = allRefunded ? RefundStatus.REFUNDED : allFailed ? RefundStatus.FAILED : RefundStatus.UNKNOWN;
+    const updated = await this.prisma.refund.update({
+      where: { id: claim.refund.id },
+      data: {
+        status: aggregateStatus,
+        refundReference: references.length ? JSON.stringify(references) : null,
+        refundedAt: aggregateStatus === RefundStatus.REFUNDED ? new Date() : null,
+        failureReason: aggregateStatus === RefundStatus.UNKNOWN
+          ? 'One or more gateway refund outcomes require reconciliation'
+          : aggregateStatus === RefundStatus.FAILED ? 'Gateway confirmed that no refund was completed' : null,
+      },
+    });
+    return this.toResponse(updated);
   }
 
   async resolveManual(
@@ -167,6 +244,11 @@ export class RefundService {
         throw new ConflictException('Only UNKNOWN refunds can be manually resolved');
       }
       const now = new Date();
+      await tx.refundGatewayTransaction.updateMany({
+        where: { refundId: id, status: { in: [RefundGatewayTransactionStatus.PENDING, RefundGatewayTransactionStatus.UNKNOWN] } },
+        data: { status: outcome === 'REFUNDED' ? RefundGatewayTransactionStatus.REFUNDED : RefundGatewayTransactionStatus.FAILED,
+          refundedAt: outcome === 'REFUNDED' ? new Date() : null, failureReason: null },
+      });
       const updated = await tx.refund.update({
         where: { id },
         data: {
