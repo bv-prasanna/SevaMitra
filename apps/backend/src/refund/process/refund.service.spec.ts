@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
   BookingParty, BookingStatus, CommissionScopeType, RefundReason, RefundStatus,
+  RefundGatewayTransactionStatus,
 } from '@prisma/client';
 import { RefundService } from './refund.service';
 import { RefundNotConfiguredException } from '../gateway/refund-gateway.interface';
@@ -14,12 +15,15 @@ import type { CustomerService } from '../../customer/customer.service';
 describe('RefundService', () => {
   let prisma: {
     refund: { update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock; findMany: jest.Mock };
+    payment: { findMany: jest.Mock };
+    refundGatewayTransaction: { findMany: jest.Mock; create: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
     refundPolicy: { findFirst: jest.Mock };
     $transaction: jest.Mock;
   };
   let tx: {
     $executeRaw: jest.Mock;
     refund: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock };
+    refundGatewayTransaction: { findMany: jest.Mock; create: jest.Mock };
     auditLog: { create: jest.Mock };
   };
   let bookingService: { findByIdOrThrow: jest.Mock };
@@ -45,10 +49,18 @@ describe('RefundService', () => {
   beforeEach(() => {
     tx = {
       $executeRaw: jest.fn(),
+    refundGatewayTransaction: {
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockResolvedValue({id:'txn-1'}),
+    },
       refund: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue(refund),
         update: jest.fn().mockResolvedValue(refund),
+      },
+      refundGatewayTransaction: {
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation(({data}: {data: any}) => Promise.resolve({id:'txn-1', ...data})),
       },
       auditLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
     };
@@ -60,6 +72,13 @@ describe('RefundService', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       refundPolicy: { findFirst: jest.fn().mockResolvedValue(null) },
+      payment: { findMany: jest.fn().mockResolvedValue([{id:'payment-1', amount:500, gatewayPaymentId:'pay_12345', createdAt:new Date()}]) },
+      refundGatewayTransaction: {
+        findMany: jest.fn().mockImplementation(({where}: {where:any}) => Promise.resolve([{id:'txn-1', refundId:'refund-1', paymentId:'payment-1', amount:250, currency:'INR', idempotencyKey:'b'.repeat(64), attemptNo:1, status:RefundGatewayTransactionStatus.REFUNDED}])),
+        create: jest.fn().mockResolvedValue({id:'txn-1'}),
+        update: jest.fn().mockResolvedValue({id:'txn-1'}),
+        updateMany: jest.fn().mockResolvedValue({count:1}),
+      },
       $transaction: jest.fn(async (callback: (client: unknown) => unknown) => callback(tx)),
     };
     bookingService = { findByIdOrThrow: jest.fn().mockResolvedValue(cancelledBooking) };
@@ -68,7 +87,7 @@ describe('RefundService', () => {
     serviceService = { findOne: jest.fn().mockResolvedValue(catalogueService) };
     customerService = { getActiveProfileOrThrow: jest.fn().mockResolvedValue({ id: 'customer-1' }) };
     refundGateway = {
-      initiateRefund: jest.fn().mockResolvedValue({ refundReference: 'stub_refund_1' }),
+      initiateRefund: jest.fn().mockResolvedValue({ refundReference: 'stub_refund_1', status: 'processed' }),
     };
     service = new RefundService(
       prisma as unknown as PrismaService,
@@ -146,7 +165,7 @@ describe('RefundService', () => {
       expect(result).not.toHaveProperty('idempotencyKey');
       expect(tx.$executeRaw).toHaveBeenCalled();
       expect(refundGateway.initiateRefund).toHaveBeenCalledWith(
-        'booking-1', 250, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/),
+        'pay_12345', 250, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/),
       );
     });
 
@@ -158,7 +177,7 @@ describe('RefundService', () => {
         data: expect.objectContaining({ status: RefundStatus.PENDING, failureReason: null }),
       }));
       expect(refundGateway.initiateRefund).toHaveBeenCalledWith(
-        'booking-1', 250, 'INR', refund.idempotencyKey,
+        'pay_12345', 250, 'INR', expect.stringMatching(/^[a-f0-9]{64}$/),
       );
     });
 
