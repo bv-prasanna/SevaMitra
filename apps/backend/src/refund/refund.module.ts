@@ -16,6 +16,7 @@ import { CustomerRefundController } from './process/customer/customer-refund.con
 import { REFUND_GATEWAY } from './gateway/refund-gateway.interface';
 import { StubRefundGateway } from './gateway/stub-refund.gateway';
 import { DisabledRefundGateway } from './gateway/disabled-refund.gateway';
+import { RazorpayRefundGateway } from './gateway/razorpay-refund.gateway';
 
 @Module({
   imports: [
@@ -44,8 +45,10 @@ import { DisabledRefundGateway } from './gateway/disabled-refund.gateway';
       provide: REFUND_GATEWAY, inject:[ConfigService],
       useFactory:(cfg:ConfigService)=>{
         const provider=cfg.get<string>('REFUND_PROVIDER');
-        return (provider==='stub' || (!provider&&['development','test'].includes(cfg.get<string>('NODE_ENV')||''))) &&
-          !['production','staging'].includes(cfg.get<string>('NODE_ENV')||'')
+        const env=cfg.get<string>('NODE_ENV')||'';
+        if(provider==='razorpay') return new RazorpayRefundGateway(cfg);
+        return (provider==='stub' || (!provider&&['development','test'].includes(env))) &&
+          !['production','staging'].includes(env)
           ? new StubRefundGateway():new DisabledRefundGateway();
       },
     },
