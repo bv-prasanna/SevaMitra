@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrivacyConsentPurpose, PrivacyRequestStatus, PrivacyRequestType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -15,7 +15,7 @@ export class PrivacyService {
     } catch (error) {
       if ((error as { code?: string })?.code === 'P2002') {
         const existing = await this.prisma.privacyConsent.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
-        if (existing && existing.userId === userId && existing.purpose === input.purpose && existing.policyVersion === policyVersion && existing.granted === input.granted) return existing;
+        if (existing && existing.userId === userId && existing.purpose === input.purpose && existing.policyVersion === policyVersion && existing.granted === input.granted && existing.source === input.source) return existing;
         throw new ConflictException('Consent idempotency key has already been used');
       }
       throw error;
@@ -46,8 +46,8 @@ export class PrivacyService {
   async reviewRequest(id: string, reviewerId: string, decision: 'APPROVED' | 'REJECTED', note: string) {
     const request = await this.prisma.dataSubjectRequest.findUnique({ where: { id } });
     if (!request) throw new NotFoundException('Privacy request not found');
-    if (![PrivacyRequestStatus.SUBMITTED, PrivacyRequestStatus.UNDER_REVIEW].includes(request.status)) throw new ConflictException('Privacy request has already been decided');
-    if (request.userId === reviewerId) throw new BadRequestException('A user cannot review their own privacy request');
+    if (request.status !== PrivacyRequestStatus.SUBMITTED && request.status !== PrivacyRequestStatus.UNDER_REVIEW) throw new ConflictException('Privacy request has already been decided');
+    if (request.userId === reviewerId) throw new ForbiddenException('A user cannot review their own privacy request');
     const result = await this.prisma.dataSubjectRequest.updateMany({
       where: { id, status: { in: [PrivacyRequestStatus.SUBMITTED, PrivacyRequestStatus.UNDER_REVIEW] } },
       data: { status: decision, reviewedById: reviewerId, reviewedAt: new Date(), resolutionNote: note.trim() },
@@ -60,7 +60,7 @@ export class PrivacyService {
     const request = await this.prisma.dataSubjectRequest.findUnique({ where: { id } });
     if (!request) throw new NotFoundException('Privacy request not found');
     if (request.status !== PrivacyRequestStatus.APPROVED) throw new ConflictException('Only an approved request can be completed');
-    if (request.userId === reviewerId) throw new BadRequestException('A user cannot complete their own privacy request');
+    if (request.userId === reviewerId) throw new ForbiddenException('A user cannot complete their own privacy request');
     const result = await this.prisma.dataSubjectRequest.updateMany({
       where: { id, status: PrivacyRequestStatus.APPROVED },
       data: { status: PrivacyRequestStatus.COMPLETED, reviewedById: reviewerId, reviewedAt: new Date(), resolutionNote: evidence.trim(), completedAt: new Date() },
