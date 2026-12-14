@@ -2,7 +2,7 @@
 
 > Generated file. Edit `apps/backend/prisma/schema.prisma` and versioned migrations, then run `node scripts/docs/generate-prisma-catalog.mjs`. CI verifies that the generated Markdown is current. This is a **schema inventory**, not proof these migrations have been applied to a particular database.
 
-**Models:** 59 | **Enums:** 39 | **Versioned migrations:** 29 | **Namespaces:** auth, finance, marketplace, ops.
+**Models:** 61 | **Enums:** 42 | **Versioned migrations:** 30 | **Namespaces:** auth, finance, marketplace, ops.
 
 ## Physical table inventory
 
@@ -67,6 +67,8 @@
 | finance | billing_issuers | BillingIssuer | 12 | 0 |
 | finance | billing_invoices | BillingInvoice | 8 | 1 |
 | finance | invoice_sequences | BillingInvoiceSequence | 2 | 0 |
+| auth | privacy_consents | PrivacyConsent | 8 | 1 |
+| auth | data_subject_requests | DataSubjectRequest | 10 | 0 |
 
 ## Complete scalar column definitions
 
@@ -212,6 +214,42 @@ Physical column names respect Prisma `@map`. Types are Prisma source types (not 
 **Composite keys/indexes:** `@@index([userId])`; `@@index([roleId])`
 
 **Declared foreign-key fields:** `userId` → `User.id`; `roleId` → `Role.id`
+
+#### `auth.privacy_consents` — `PrivacyConsent`
+
+| Column | Prisma field | Type | Attributes |
+| --- | --- | --- | --- |
+| 'id' | 'id' | 'String' | PK, @default(uuid() |
+| 'user_id' | 'userId' | 'String' | — |
+| 'purpose' | 'purpose' | 'PrivacyConsentPurpose' | — |
+| 'policy_version' | 'policyVersion' | 'String' | — |
+| 'granted' | 'granted' | 'Boolean' | — |
+| 'source' | 'source' | 'String' | — |
+| 'idempotency_key' | 'idempotencyKey' | 'String' | UNIQUE |
+| 'captured_at' | 'capturedAt' | 'DateTime' | @default(now() |
+
+**Composite keys/indexes:** `@@index([userId, purpose, capturedAt])`
+
+**Declared foreign-key fields:** `userId` → `User.id`
+
+#### `auth.data_subject_requests` — `DataSubjectRequest`
+
+| Column | Prisma field | Type | Attributes |
+| --- | --- | --- | --- |
+| 'id' | 'id' | 'String' | PK, @default(uuid() |
+| 'user_id' | 'userId' | 'String' | — |
+| 'type' | 'type' | 'PrivacyRequestType' | — |
+| 'status' | 'status' | 'PrivacyRequestStatus' | @default(SUBMITTED) |
+| 'reason' | 'reason' | 'String?' | — |
+| 'requested_at' | 'requestedAt' | 'DateTime' | @default(now() |
+| 'reviewed_by_id' | 'reviewedById' | 'String?' | — |
+| 'reviewed_at' | 'reviewedAt' | 'DateTime?' | — |
+| 'resolution_note' | 'resolutionNote' | 'String?' | — |
+| 'completed_at' | 'completedAt' | 'DateTime?' | — |
+
+**Composite keys/indexes:** `@@index([status, requestedAt])`; `@@index([userId, type, status])`
+
+**Declared foreign-key fields:** `userId` → `User.id`; `reviewedById` → `User.id`
 
 ### Namespace: `finance`
 
@@ -1152,6 +1190,9 @@ Enums are PostgreSQL schema-qualified in Prisma; use migration SQL for the actua
 | finance | FinanceTaxComponent | CGST, SGST, IGST, CESS |
 | finance | FinancePriceAdjustment | PERCENT_UP, PERCENT_DOWN, AMOUNT_UP, AMOUNT_DOWN |
 | finance | BillingInvoiceStatus | PRO_FORMA, ISSUED, VOID |
+| auth | PrivacyConsentPurpose | MARKETING, SERVICE_COMMUNICATIONS, LOCATION, ANALYTICS |
+| auth | PrivacyRequestType | ACCESS, ERASURE |
+| auth | PrivacyRequestStatus | SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, COMPLETED |
 
 ## Committed migration history
 
@@ -1186,6 +1227,7 @@ These directories are already versioned in `apps/backend/prisma/migrations/`. Ap
 - `20261101101500_finance_rules_invoicing/migration.sql`
 - `20261125090000_add_payment_webhook_events/migration.sql`
 - `20261125100000_settlement_payout_idempotency/migration.sql`
+- `20261214100000_privacy_consent_data_subject_requests/migration.sql`
 
 ## Important limits
 
